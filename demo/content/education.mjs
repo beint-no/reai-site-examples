@@ -1168,18 +1168,6 @@ export const operations = [
     ["Kundens ordre, sporing og returer", "Customer orders, tracking and returns"],
   ],
   [
-    "customer-gift-cards",
-    "GET",
-    "/site/v1/customer/gift-cards",
-    ["Se egne kjøpte gavekort etter innlogging med e-postlenke", "View purchased gift cards after signing in by email link"],
-  ],
-  [
-    "customer-gift-card-delivery",
-    "POST",
-    "/site/v1/customer/gift-card-deliveries",
-    ["Send et kjøpt gavekort til mottakeren på e-post", "Email a purchased gift card to its recipient"],
-  ],
-  [
     "customer-return",
     "POST",
     "/site/v1/customer/returns",
