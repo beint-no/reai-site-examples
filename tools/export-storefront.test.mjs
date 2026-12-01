@@ -46,8 +46,8 @@ test("exports a standalone site without a parent dependency or demo catalog", as
     const pkg = JSON.parse(
       await readFile(path.join(destination, "package.json"), "utf8"),
     );
-    assert.equal(pkg.devDependencies.wrangler, "4.165.0");
-    assert.equal(pkg.allowScripts["workerd@1.20261118.1"], true);
+    assert.equal(pkg.devDependencies.wrangler, "4.169.1");
+    assert.equal(pkg.allowScripts["workerd@1.20261127.1"], true);
     assert.match(pkg.scripts.check, /packages\/reai-site-client\/\*\.test\.mjs/);
     assert.match(pkg.scripts.check, /wrangler deploy --dry-run/);
     const wrangler = JSON.parse(
