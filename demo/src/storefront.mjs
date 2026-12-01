@@ -341,8 +341,24 @@ function lessonCards(context) {
 function learningTeaser(context) {
   return `<section class="shell learning-section"><div class="section-heading"><div><span class="eyebrow">A SMALL SHOP. A BIG LESSON.</span><h2>${language(context.locale) === "nb" ? "Lær mens du bygger." : "Learn as you build."}</h2></div><a class="under-link" href="/features/">${copy[language(context.locale)].features} ↗</a></div>${lessonCards(context)}</section>`;
 }
+function operationHref(key, method) {
+  if (key.startsWith("customer-")) return "https://app.reai.no/openapi/site/ui";
+  if (key.startsWith("checkout-")) return "/learn/merchant-checkout/";
+  if (method === "POST") {
+    const guides = { newsletter: "/#newsletter", "stock-subscriptions": "/learn/back-in-stock/", analytics: "/ux/experiments/" };
+    return guides[key] ?? "/cart/";
+  }
+  const query = new URLSearchParams({ endpoint: key });
+  if (key === "product") query.set("resource", "heia-reai");
+  if (key === "collection") query.set("resource", "alle-demo-objekter");
+  return `/api/?${query}`;
+}
+
 function coverageTable(context) {
-  return `<div class="coverage-table" role="region" tabindex="0" aria-label="Site API operations"><table><thead><tr><th>${language(context.locale) === "nb" ? "Kall" : "Request"}</th><th>${language(context.locale) === "nb" ? "Hva viser det?" : "What does it show?"}</th></tr></thead><tbody>${operations.map(([key, method, path, label]) => { const href = key.startsWith("checkout-") ? "/learn/merchant-checkout/" : method === "POST" ? (key === "newsletter" ? "/#newsletter" : key === "stock-subscriptions" ? "/learn/back-in-stock/" : key === "analytics" ? "/ux/experiments/" : "/cart/") : `/api/?endpoint=${key}${key === "product" ? "&resource=heia-reai" : key === "collection" ? "&resource=alle-demo-objekter" : ""}`; return `<tr><td><span class="method">${method}</span> <code>${h(path)}</code></td><td><a href="${href}">${h(localized(label, context))} ↗</a></td></tr>`; }).join("")}</tbody></table></div>`;
+  const rows = operations.map(([key, method, path, label]) =>
+    `<tr><td><span class="method">${method}</span> <code>${h(path)}</code></td><td><a href="${h(operationHref(key, method))}">${h(localized(label, context))} ↗</a></td></tr>`
+  );
+  return `<div class="coverage-table" role="region" tabindex="0" aria-label="Site API operations"><table><thead><tr><th>${language(context.locale) === "nb" ? "Kall" : "Request"}</th><th>${language(context.locale) === "nb" ? "Hva viser det?" : "What does it show?"}</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 }
 function renderLearning(slug, context) {
   const nb = language(context.locale) === "nb";
