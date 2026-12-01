@@ -98,7 +98,7 @@ export async function exportStorefront(name, destination) {
           $schema: "https://unpkg.com/wrangler/config-schema.json",
           name: `test-reai-${name}`,
           main: "./src/worker.js",
-          compatibility_date: "2026-11-18",
+          compatibility_date: "2026-12-01",
           workers_dev: true,
           observability: { enabled: true },
           assets: {
