@@ -413,7 +413,7 @@ export const libraryTopics = [
     ['Samme generiske alt på alle farger gjør bilder mindre nyttige. Et stort originalbilde kan bremse mobil.','Identical generic alt across colors reduces usefulness. A large original image can slow mobile loading.'],
     ['Alt beskriver bildet der det gir mening; dekorative bilder trenger ingen oppdiktet produktforklaring.','Alt describes meaningful image content; decorative images need no invented product explanation.'],
     ['Bruk publiserte bilder og dokumenterte rettigheter. Responsive størrelser og prioritet styres i frontend.','Use published images and documented rights. Responsive sizes and loading priorities belong to the frontend.'],
-    ['Famme-foto er autorisert testmateriale, ikke generiske MIT-ressurser.','Famme photographs are authorized test material, not generic MIT resources.'],
+    ['Famme-foto er autorisert testmateriale, ikke generiske malressurser.','Famme photographs are authorized test material, not generic template resources.'],
     [['Bytt farge: hovedbildets alt skal følge fargen.','Change color: main-image alt should follow the color.'],['Se på mobil og kontroller at bildet ikke skaper horisontal overflow.','Inspect mobile and check the image causes no horizontal overflow.'],['Kontroller at bilder etter første viewport ikke alle lastes med høyeste prioritet.','Check below-the-fold images are not all given highest priority.']],['performance','variant-images']),
   a('pagination-seo','seo','pages','learning',
     ['Paginering: lenker som virker uten klikkende crawler','Pagination: links that work without a clicking crawler'],

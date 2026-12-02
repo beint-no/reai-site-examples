@@ -33,6 +33,7 @@ test("exports a standalone site without a parent dependency or demo catalog", as
       );
     }
     await assert.rejects(readdir(path.join(destination, "demo")));
+    await assert.rejects(readFile(path.join(destination, "LICENSE")));
     await assert.rejects(
       readdir(path.join(destination, "public/assets/famme")),
     );
