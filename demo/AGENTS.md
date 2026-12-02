@@ -41,7 +41,7 @@ fashion-cart-model.js preserves quantities while editing variants and rejects un
 choices or excessive merges. Cached sold-out lines stay visible for correction.
 fashion-zoom.js uses a native dialog; galleries do not change the selected variant.
 Famme photo ownership, permission and source URLs are in ASSETS.md and
-assets/famme/sources.json. Do not reuse these images as MIT template assets.
+assets/famme/sources.json. Do not reuse these images as generic template assets.
 
 Production catalog data comes only from Site API. Static explanations and explicitly
 labeled /scenarios/ fixtures work without credentials. Fixture carts have separate

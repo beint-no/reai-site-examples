@@ -29,8 +29,8 @@ instructs browsers to keep using HTTPS for this hostname.
 Scenario carts use separate storage keys and non-UUID choices. They never call
 checkout or create fulfillment. Live unavailable data produces an error. Studio/Atelier/Supply
 photographs are original AI-generated illustrations. Famme photography is used
-with explicit permission, converted to AVIF and excluded from the MIT asset
-license (see ASSETS.md). No photographs represent physical inventory for sale.
+with explicit permission, converted to AVIF and excluded from reusable template
+assets (see ASSETS.md). No photographs represent physical inventory for sale.
 The Famme cart uses its own storage key and non-UUID choices. It has no checkout
 mutation; its checkout link opens the separate live 1-kr test product.
 Launch, Trade and Essential select existing product handles without hardcoding prices or variant

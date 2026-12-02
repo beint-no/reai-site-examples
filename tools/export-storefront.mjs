@@ -51,7 +51,6 @@ export async function exportStorefront(name, destination) {
       path.join(root, "starter/.dev.vars.example"),
       path.join(destination, ".dev.vars.example"),
     );
-    await cp(path.join(root, "LICENSE"), path.join(destination, "LICENSE"));
     await mkdir(path.join(destination, "tools"));
     await cp(path.join(root, "starter/github/worker.mjs"), path.join(destination, "tools/worker.mjs"));
     await writeFile(path.join(destination, "tools/worker-sites.json"), JSON.stringify([{ id: "storefront", config: "wrangler.jsonc", credentialBinding: "REAI_SITE_CREDENTIAL", checks: ["check"] }], null, 2) + "\n");

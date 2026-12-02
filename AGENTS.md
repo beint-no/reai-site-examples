@@ -87,9 +87,9 @@ gift cards. No tax-deductibility claims are made.
 - [Troubleshooting](docs/troubleshooting.md)
 
 Canonical contracts: [delivery](https://app.reai.no/openapi/site/ui) and
-[management](https://app.reai.no/openapi/public/ui). Source/original generic assets
-are MIT; see ASSETS.md. Famme photographs are a specifically authorized design-test
-exception, owned by Famme and not MIT. Other customer assets must never be added
+[management](https://app.reai.no/openapi/public/ui). Original generic assets
+are documented in ASSETS.md. Famme photographs are a specifically authorized design-test
+exception, owned by Famme and not reusable template assets. Other customer assets must never be added
 to this public repo without explicit permission.
 
 ## Manual GitHub Actions
