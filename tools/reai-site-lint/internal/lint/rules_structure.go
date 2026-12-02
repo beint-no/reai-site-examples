@@ -1,0 +1,183 @@
+package lint
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	jsonv2 "encoding/json/v2"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+func structureRules() []Rule {
+	return []Rule{
+		{
+			ID:          "structure/agents-md",
+			Severity:    SeverityError,
+			Description: "Every site repository must have a root AGENTS.md documenting site kind, owners, and deploy steps",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				if repo.AbsPath == "" {
+					return nil
+				}
+				for _, doc := range repo.AgentsDocs {
+					if doc.RelPath == "AGENTS.md" {
+						return nil
+					}
+				}
+				return []Finding{{
+					Rule:     "structure/agents-md",
+					Severity: SeverityError,
+					Repo:     repo.Name,
+					File:     "AGENTS.md",
+					Message:  "missing root AGENTS.md",
+					Hint:     "add AGENTS.md at the repository root documenting tenant/site IDs, data owners, enabled services, and deploy commands (see customer-sites/AGENTS.md)",
+				}}
+			},
+		},
+		{
+			ID:          "structure/site-client-path",
+			Severity:    SeverityError,
+			Description: "Site API repositories must place the generated client at packages/reai-site-client/client.mjs (storefront URL routes stay flexible)",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				if !repo.HasSiteAPI() {
+					return nil
+				}
+				for _, src := range repo.ClientSources {
+					if src.RelPath == "packages/reai-site-client/client.mjs" || strings.HasSuffix(src.RelPath, "/packages/reai-site-client/client.mjs") {
+						return nil
+					}
+				}
+				return []Finding{{
+					Rule:     "structure/site-client-path",
+					Severity: SeverityError,
+					Repo:     repo.Name,
+					Message:  "Site API repository is missing the canonical client at packages/reai-site-client/client.mjs",
+					Hint:     "keep the generated ReAI Site API client at packages/reai-site-client/client.mjs so automated updates and tooling find it reliably across all repos",
+				}}
+			},
+		},
+		{
+			ID:          "structure/wrangler-entrypoints",
+			Severity:    SeverityError,
+			Description: "Every non-template wrangler*.jsonc main entrypoint must exist on disk",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				if repo.AbsPath == "" {
+					return nil
+				}
+				var out []Finding
+				for _, w := range repo.Wranglers {
+					if w.ParseErr != nil || w.IsTemplate || strings.TrimSpace(w.Main) == "" {
+						continue
+					}
+					target := filepath.Join(filepath.Dir(w.AbsPath), filepath.FromSlash(w.Main))
+					if _, err := os.Stat(target); err != nil {
+						out = append(out, Finding{
+							Rule:     "structure/wrangler-entrypoints",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     w.RelPath,
+							Message:  fmt.Sprintf("wrangler main entrypoint %q does not exist on disk", w.Main),
+							Hint:     fmt.Sprintf("fix \"main\" in %s or restore the missing Worker file at %s", w.RelPath, filepath.ToSlash(w.Main)),
+						})
+					}
+				}
+				return out
+			},
+		},
+		{
+			ID:          "sdk/manifest-integrity",
+			Severity:    SeverityError,
+			Description: "Verify vendored @reai/site-sdk files match their sdk-manifest.json SHA-256 checksums (prevents accidental per-site forks)",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				if repo.AbsPath == "" {
+					return nil
+				}
+				const manifestRel = "packages/reai-site-sdk/sdk-manifest.json"
+				manifestData, err := os.ReadFile(filepath.Join(repo.AbsPath, filepath.FromSlash(manifestRel)))
+				if err != nil {
+					return nil
+				}
+				var manifest struct {
+					Version string            `json:"version"`
+					Files   map[string]string `json:"files"`
+				}
+				if err := jsonv2.Unmarshal(manifestData, &manifest); err != nil {
+					return []Finding{{
+						Rule:     "sdk/manifest-integrity",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     manifestRel,
+						Message:  "sdk-manifest.json is not valid JSON",
+						Hint:     "re-install @reai/site-sdk from a pinned GitHub Release with tools/sync-sdk.mjs",
+					}}
+				}
+				var out []Finding
+				for rel, expectedSha := range manifest.Files {
+					data, err := os.ReadFile(filepath.Join(repo.AbsPath, filepath.FromSlash(rel)))
+					if err != nil {
+						out = append(out, Finding{
+							Rule:     "sdk/manifest-integrity",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     rel,
+							Message:  fmt.Sprintf("vendored @reai/site-sdk file is missing (manifest v%s)", manifest.Version),
+							Hint:     "re-install @reai/site-sdk from a pinned GitHub Release with tools/sync-sdk.mjs",
+						})
+						continue
+					}
+					sum := sha256.Sum256(data)
+					if hex.EncodeToString(sum[:]) != expectedSha {
+						out = append(out, Finding{
+							Rule:     "sdk/manifest-integrity",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     rel,
+							Message:  fmt.Sprintf("vendored @reai/site-sdk file was modified locally (checksum mismatch vs sdk-manifest.json v%s)", manifest.Version),
+							Hint:     "do not fork SDK files per site; pass options/callbacks from site code, or upstream changes to reai-site-examples",
+						})
+					}
+				}
+				return out
+			},
+		},
+		{
+			ID:          "structure/no-license-file",
+			Severity:    SeverityError,
+			Description: "Prohibit unused LICENSE files and font *-LICENSE.txt clutter in site repositories",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				var out []Finding
+				for _, f := range repo.LicenseFiles {
+					out = append(out, Finding{
+						Rule:     "structure/no-license-file",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     f,
+						Message:  "unused license file committed in repository",
+						Hint:     "delete unused LICENSE files; customer and template repositories do not ship LICENSE files",
+					})
+				}
+				return out
+			},
+		},
+		{
+			ID:          "structure/no-gh-pages-leftovers",
+			Severity:    SeverityError,
+			Description: "Prohibit obsolete GitHub Pages files (.nojekyll, CNAME) in Cloudflare Workers site repositories",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				var out []Finding
+				for _, f := range repo.GHPagesFiles {
+					out = append(out, Finding{
+						Rule:     "structure/no-gh-pages-leftovers",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     f,
+						Message:  "obsolete GitHub Pages file in Cloudflare Workers site",
+						Hint:     "remove .nojekyll / CNAME leftovers; domains and static assets are served by Cloudflare Workers",
+					})
+				}
+				return out
+			},
+		},
+	}
+}

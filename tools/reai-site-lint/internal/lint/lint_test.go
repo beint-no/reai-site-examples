@@ -1,0 +1,512 @@
+package lint
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestStripJSONC(t *testing.T) {
+	input := `{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json", // inline comment with // in url preserved!
+  /* block comment */
+  "name": "demo",
+  "routes": [
+    { "pattern": "example.no", "custom_domain": true, },
+  ],
+}`
+	var out struct {
+		Schema string `json:"$schema"`
+		Name   string `json:"name"`
+		Routes []struct {
+			Pattern string `json:"pattern"`
+		} `json:"routes"`
+	}
+	if err := UnmarshalJSONC([]byte(input), &out); err != nil {
+		t.Fatalf("UnmarshalJSONC failed: %v", err)
+	}
+	if out.Schema != "https://unpkg.com/wrangler/config-schema.json" {
+		t.Fatalf("schema corrupted: %q", out.Schema)
+	}
+	if out.Name != "demo" || len(out.Routes) != 1 || out.Routes[0].Pattern != "example.no" {
+		t.Fatalf("unexpected parse result: %+v", out)
+	}
+}
+
+func TestParseWorkflowTriggers(t *testing.T) {
+	cases := []struct {
+		name string
+		yaml string
+		want []string
+	}{
+		{
+			name: "manual only",
+			yaml: "name: Check\non:\n  workflow_dispatch:\njobs:\n  test:\n",
+			want: []string{"workflow_dispatch"},
+		},
+		{
+			name: "push and pr",
+			yaml: "on:\n  push:\n    branches: [main]\n  pull_request:\njobs:\n",
+			want: []string{"push", "pull_request"},
+		},
+		{
+			name: "inline list",
+			yaml: "on: [push, pull_request]\njobs:\n",
+			want: []string{"push", "pull_request"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := parseWorkflowTriggers(tc.yaml)
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("got %v, want %v", got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestWorkerAndCIRulesCatchViolations(t *testing.T) {
+	wdev := true
+	obs := false
+	hub := &HubContext{
+		Root:   "/tmp/hub",
+		Policy: DefaultPolicy(),
+		Repos: []*RepoContext{
+			{
+				Name:        "bad-site",
+				Path:        "sites/bad-site",
+				Kind:        "site",
+				IsCustomer:  true,
+				Initialized: true,
+				Package: &PackageJSON{
+					RelPath:         "package.json",
+					Engines:         map[string]string{"node": ">=22"},
+					Dependencies:    map[string]string{"lodash": "4.17.21"},
+					DevDependencies: map[string]string{"wrangler": "4.149.0"},
+				},
+				Wranglers: []WranglerConfig{
+					{
+						RelPath:           "wrangler.jsonc",
+						Schema:            "../../https://unpkg.com/wrangler@latest/config-schema.json",
+						CompatibilityDate: "2026-09-28",
+						WorkersDev:        &wdev,
+						Observability:     &obs,
+						HasPreviews:       true,
+						PreviewVars:       map[string]string{"REAI_BASE_URL": "https://app.reai.no", "CHECKOUT_ENABLED": "false"},
+						Routes: []WranglerRoute{
+							{Pattern: "example.no", CustomDomain: true},
+							{Pattern: "www.example.no", CustomDomain: true},
+						},
+					},
+				},
+				Workflows: []WorkflowFile{
+					{
+						RelPath: ".github/workflows/ci.yml",
+						Content: "on:\n  push:\njobs:\n  check:\n    steps:\n      - uses: actions/checkout@v7\n      - run: npx wrangler@latest deploy\n",
+					},
+				},
+				WorkerSources: []SourceFile{
+					{
+						RelPath: "src/worker.js",
+						Content: "export default { fetch() { try { executionContext.waitUntil(refreshStorefront(env, cached)); } catch {} return new Response('ok'); } }",
+					},
+				},
+				ClientSources: []SourceFile{
+					{
+						RelPath: "packages/reai-site-client/client.mjs",
+						Content: "export function fetchSite() { return fetch('https://app.reai.no'); }",
+					},
+				},
+				AgentsDocs: []SourceFile{
+					{
+						RelPath: "AGENTS.md",
+						Content: "Internal commercial context: NOK 1,500 setup quote.",
+					},
+				},
+			},
+		},
+	}
+
+	findings := Run(hub, Options{})
+	seen := map[string]bool{}
+	for _, f := range findings {
+		seen[f.Rule] = true
+	}
+
+	mustCatch := []string{
+		"wrangler/observability",
+		"wrangler/compat-date",
+		"wrangler/schema",
+		"pkg/zero-runtime-deps",
+		"pkg/wrangler-version",
+		"pkg/node-engine",
+		"ci/manual-only",
+		"ci/pinned-actions",
+		"ci/pinned-wrangler",
+		"ci/dependabot-policy",
+		"worker/hsts",
+		"worker/workers-dev-noindex",
+		"worker/www-redirect",
+		"worker/security-headers",
+		"worker/waituntil-catch",
+		"worker/checkout-enabled-guard",
+		"worker/client-timeout",
+		"worker/no-empty-catch",
+		"worker/site-api-caching",
+		"docs/no-internal-pricing",
+	}
+	for _, ruleID := range mustCatch {
+		if !seen[ruleID] {
+			t.Errorf("expected rule %q to trigger on bad-site, but it did not (seen=%v)", ruleID, seen)
+		}
+	}
+}
+
+func TestCacheKeyIsolationRule(t *testing.T) {
+	run := func(workerCode string) []Finding {
+		hub := &HubContext{
+			Root:   "/tmp/hub",
+			Policy: DefaultPolicy(),
+			Repos: []*RepoContext{
+				{
+					Name:        "store-a",
+					Path:        "sites/store-a",
+					Kind:        "site",
+					IsCustomer:  true,
+					Initialized: true,
+					WorkerSources: []SourceFile{
+						{RelPath: "src/worker.js", Content: workerCode},
+					},
+				},
+			},
+		}
+		var matched []Finding
+		for _, f := range Run(hub, Options{}) {
+			if f.Rule == "worker/cache-key-isolation" {
+				matched = append(matched, f)
+			}
+		}
+		return matched
+	}
+
+	if got := run("const k = `https://reai-starter-cache.invalid/site/${host}`; caches.default.match(k);"); len(got) == 0 {
+		t.Fatalf("expected reai-starter-cache.invalid to be flagged")
+	}
+	if got := run("const k = `https://reai-demo-cache.invalid/site/${host}`; caches.default.match(k);"); len(got) == 0 {
+		t.Fatalf("expected reai-demo-cache.invalid to be flagged")
+	}
+	if got := run("const k = `https://custom-cache.invalid/site/${host}`; caches.default.match(k);"); len(got) == 0 {
+		t.Fatalf("expected unscoped synthetic .invalid/ cache key to be flagged")
+	}
+	if got := run("const d = await crypto.subtle.digest('SHA-256', x); const k = `https://reai-site-cache.invalid/${d}/site`; caches.default.match(k);"); len(got) != 0 {
+		t.Fatalf("expected SHA-256 scoped cache key to pass, got %+v", got)
+	}
+	if got := run("const d = await crypto.subtle.digest('SHA-256', x); const k = `https://reai-starter-cache.invalid/v2/${origin}/${d}/site`; caches.default.match(k);"); len(got) != 0 {
+		t.Fatalf("expected SHA-256 scoped reai-starter-cache.invalid cache key to pass, got %+v", got)
+	}
+}
+
+func TestFrontendAndSecurityAntiRotRules(t *testing.T) {
+	hub := &HubContext{
+		Root:   "/tmp/hub",
+		Policy: DefaultPolicy(),
+		Repos: []*RepoContext{
+			{
+				Name:        "rot-site",
+				Path:        "sites/rot-site",
+				Kind:        "site",
+				IsCustomer:  true,
+				Initialized: true,
+				Wranglers: []WranglerConfig{
+					{
+						RelPath: "wrangler.jsonc",
+						Vars:    map[string]string{"REAI_SITE_CREDENTIAL": "super-secret", "REAI_API_BASE_URL": "http://localhost:8080"},
+					},
+				},
+				WorkerSources: []SourceFile{
+					{
+						RelPath: "src/worker.js",
+						Content: `
+							import fs from "node:fs";
+							const tok = "reai_site_1234567890abcdef1234";
+							// @ts-ignore
+							console.log("debug");
+							caches.default.put("availabilities", new Response("ok"));
+							if (path === "/reai/analytics") { return new Response(null, { status: 204 }); }
+							if (path === "/newsletter") { fetch("https://app.reai.no/site/v1/site"); }
+							const session = await client.createCheckoutSession();
+							const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Credentials": "true" };
+							return new Response(session.checkoutUrl || error.stack, { headers });
+						`,
+					},
+				},
+				FrontendCSS: []SourceFile{
+					{
+						RelPath: "public/styles.css",
+						Content: `
+							@import url("https://fonts.googleapis.com/css2?family=Inter");
+							@font-face { font-family: "Test"; src: url("/font.woff2"); }
+							@keyframes spin { to { transform: rotate(360deg) !important; } }
+							.box {
+								-webkit-transition: opacity 0.2s;
+								word-wrap: break-word;
+								transition: all 0.2s;
+								min-height: 100vh;
+								float: left;
+								color: #12345;
+								width: expression(document.body.clientWidth);
+								background: url("/missing-bg.webp");
+							}
+						` + strings.Repeat("/* pad */ .x{color:#000}\n", 6500),
+					},
+				},
+				FrontendHTML: []SourceFile{
+					{
+						RelPath: "public/index.html",
+						Content: `<!doctype html>
+							<html>
+							<head>
+								<meta http-equiv="refresh" content="5;url=/other">
+								<link rel="stylesheet" href="/missing.css">
+								<script src="https://unpkg.com/foo/bar.js"></script>
+								<script src="/vendor/jquery.min.js" defer></script>
+							</head>
+							<body>
+								<div id="dup" tabindex="3"></div><div id="dup"></div>
+								<iframe src="https://maps.example"></iframe>
+								<button>NoType</button>
+								<video autoplay src="/clip.mp4"></video>
+								<center><img src="http://cdn.example.com/a.jpg"></center>
+								<a href="#">Dead</a>
+								<a href="https://other.example" target="_blank" onclick="alert(1)">Link</a>
+							</body>
+							</html>`,
+					},
+				},
+				FrontendJS: []SourceFile{
+					{
+						RelPath: "public/app.js",
+						Content: "var legacy = 1;\neval('1+1');\nsetTimeout(\"doThing()\", 10);\nconsole.log(legacy);\nalert('hi');\ndebugger;\nobj.__proto__ = {};\n" + strings.Repeat("const p = 1;\n", 8500),
+					},
+				},
+				PublicAssets: []PublicAsset{
+					{RelPath: "public/old.bmp", WebPath: "/old.bmp", Ext: ".bmp", Size: 1024},
+					{RelPath: "public/hero.jpg", WebPath: "/hero.jpg", Ext: ".jpg", Size: 800 * 1024},
+					{RelPath: "public/font.ttf", WebPath: "/font.ttf", Ext: ".ttf", Size: 64 * 1024},
+				},
+				PublicFiles: map[string]map[string]bool{
+					"public": {
+						"/index.html": true,
+						"/styles.css": true,
+						"/app.js":     true,
+					},
+				},
+			},
+		},
+	}
+
+	findings := Run(hub, Options{})
+	seen := map[string]bool{}
+	for _, f := range findings {
+		seen[f.Rule] = true
+	}
+
+	mustCatch := []string{
+		"wrangler/no-hardcoded-secrets",
+		"site-api/no-nonprod-api-url",
+		"site-api/no-cached-availability",
+		"site-api/checkout-destination-guard",
+		"worker/no-leaked-secrets",
+		"worker/site-api-client-boundary",
+		"worker/email-form-turnstile",
+		"worker/analytics-workers-dev-guard",
+		"worker/no-error-stack-leak",
+		"worker/no-wildcard-cors-credentials",
+		"worker/no-node-fs-child-process",
+		"structure/site-client-path",
+		"css/no-legacy-vendor-prefixes",
+		"css/no-import",
+		"css/no-deprecated-properties",
+		"css/no-transition-all",
+		"css/no-external-cdn",
+		"css/local-asset-exists",
+		"css/prefers-reduced-motion",
+		"css/font-display-swap",
+		"css/no-invalid-hex",
+		"css/no-important-in-keyframes",
+		"css/no-css-expression",
+		"css/no-100vh",
+		"css/no-float-layout",
+		"html/local-asset-exists",
+		"html/no-inline-event-handlers",
+		"html/no-external-cdn",
+		"html/no-mixed-content",
+		"html/link-noopener",
+		"html/img-alt",
+		"html/no-deprecated-tags",
+		"html/lang-attr",
+		"html/page-title",
+		"html/charset-utf8",
+		"html/meta-description",
+		"html/no-duplicate-id",
+		"html/no-empty-href",
+		"html/no-autoplay-unmuted-video",
+		"html/no-sync-script-in-head",
+		"html/no-meta-refresh",
+		"html/no-positive-tabindex",
+		"html/no-unlabeled-iframe",
+		"html/button-type",
+		"html/viewport-meta",
+		"js/no-unsafe-sinks",
+		"js/no-implied-eval",
+		"js/no-var",
+		"js/no-console-log",
+		"js/no-alert-confirm-prompt",
+		"js/no-debugger",
+		"js/no-proto-or-with",
+		"js/no-ts-ignore",
+		"assets/no-legacy-bitmap",
+		"assets/max-css-size",
+		"assets/max-js-size",
+		"assets/no-legacy-libraries",
+		"assets/prefer-avif",
+		"assets/no-oversized-image",
+		"assets/prefer-woff2-fonts",
+	}
+	for _, ruleID := range mustCatch {
+		if !seen[ruleID] {
+			t.Errorf("expected rule %q to trigger on rot-site, but it did not (seen=%v)", ruleID, seen)
+		}
+	}
+	for _, f := range findings {
+		if strings.HasPrefix(f.Rule, "css/") || strings.HasPrefix(f.Rule, "html/") || strings.HasPrefix(f.Rule, "js/") {
+			if f.Line <= 0 {
+				t.Errorf("expected positive line number for %s, got %d", f.Rule, f.Line)
+			}
+			if f.Hint == "" {
+				t.Errorf("expected actionable hint for %s", f.Rule)
+			}
+		}
+	}
+}
+
+func TestDiscoverSingleRepoStandaloneMode(t *testing.T) {
+	dir := t.TempDir()
+	pubDir := filepath.Join(dir, "public")
+	if err := os.MkdirAll(pubDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("# Demo Site\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pubDir, "styles.css"), []byte(".card { gap: 1rem; overflow-wrap: anywhere; transition: opacity 150ms; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pubDir, "index.html"), []byte(`<!doctype html><html lang="nb"><head><meta charset="utf-8"><title>Demo</title><meta name="description" content="Demo storefront"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles.css"></head><body><img src="/styles.css" alt="" width="16" height="16"></body></html>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	hub, err := DiscoverSingleRepo(dir, DefaultPolicy())
+	if err != nil {
+		t.Fatalf("DiscoverSingleRepo failed: %v", err)
+	}
+	if len(hub.Repos) != 1 {
+		t.Fatalf("expected 1 repo, got %d", len(hub.Repos))
+	}
+	for _, prefix := range []string{"css/", "html/", "js/", "structure/"} {
+		findings := Run(hub, Options{RulePrefix: prefix})
+		if len(findings) != 0 {
+			t.Fatalf("expected 0 %s findings on clean standalone repo, got %+v", prefix, findings)
+		}
+	}
+}
+
+func TestAvifMastersAndFalsePositiveGuards(t *testing.T) {
+	hub := &HubContext{
+		Root:   "/tmp/hub",
+		Policy: DefaultPolicy(),
+		Repos: []*RepoContext{
+			{
+				Name:        "clean-modern",
+				Path:        "sites/clean-modern",
+				Kind:        "site",
+				IsCustomer:  true,
+				Initialized: true,
+				FrontendCSS: []SourceFile{
+					{
+						RelPath: "public/styles.css",
+						Content: "html { scroll-behavior: smooth; }\n",
+					},
+				},
+				FrontendHTML: []SourceFile{
+					{
+						RelPath: "public/index.html",
+						Content: `<!doctype html><html lang="nb"><head><meta charset="utf-8"><title>Clean</title><meta name="description" content="Desc"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div tabindex="0"></div><div tabindex="-1"></div><iframe title="Store map" src="https://maps.example"></iframe><button type="button">OK</button></body></html>`,
+					},
+				},
+				PublicAssets: []PublicAsset{
+					{RelPath: "public/hero.jpg", WebPath: "/hero.jpg", Ext: ".jpg", Size: 1200 * 1024},
+					{RelPath: "public/hero.jpg.1440.deadbeef12345678.avif", WebPath: "/hero.jpg.1440.deadbeef12345678.avif", Ext: ".avif", Size: 95 * 1024},
+					{RelPath: "public/og.png", WebPath: "/og.png", Ext: ".png", Size: 340 * 1024},
+				},
+			},
+		},
+	}
+	hub.Repos[0].Finalize()
+
+	for _, prefix := range []string{"assets/", "css/", "html/", "js/"} {
+		findings := Run(hub, Options{RulePrefix: prefix})
+		if len(findings) != 0 {
+			t.Fatalf("expected 0 %s findings on AVIF-backed clean repo, got %+v", prefix, findings)
+		}
+	}
+}
+
+func TestStaleLicenseAndGHPagesRules(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("AGENTS.md", "# Demo\n")
+	write("LICENSE", "MIT License\n")
+	write("public/assets/font-LICENSE.txt", "SIL OFL\n")
+	write("public/.nojekyll", "")
+	write("package.json", `{"name":"demo","private":true,"license":"MIT","engines":{"node":">=26"},"devDependencies":{"wrangler":"4.169.1"}}`)
+
+	hub, err := DiscoverSingleRepo(dir, DefaultPolicy())
+	if err != nil {
+		t.Fatalf("DiscoverSingleRepo: %v", err)
+	}
+	findings := Run(hub, Options{})
+	hasRule := func(id string) int {
+		n := 0
+		for _, f := range findings {
+			if f.Rule == id {
+				n++
+			}
+		}
+		return n
+	}
+	if got := hasRule("structure/no-license-file"); got != 2 {
+		t.Fatalf("expected 2 structure/no-license-file findings, got %d (%+v)", got, findings)
+	}
+	if got := hasRule("structure/no-gh-pages-leftovers"); got != 1 {
+		t.Fatalf("expected 1 structure/no-gh-pages-leftovers finding, got %d (%+v)", got, findings)
+	}
+	if got := hasRule("pkg/no-license-field"); got != 1 {
+		t.Fatalf("expected 1 pkg/no-license-field finding, got %d (%+v)", got, findings)
+	}
+}

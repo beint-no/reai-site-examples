@@ -12,7 +12,8 @@ resources/ for convenience; clients have no runtime dependency on either repo.
 - demo/public/: reusable design, CSS, browser-local carts and illustrations;
   explicitly licensed Famme test photography is documented in ASSETS.md.
 - demo/seed/: product definitions for explicit operator-managed seeding.
-- packages/: generated Site client and reusable advanced Cloudflare integration.
+- packages/: generated Site client (`reai-site-client`), composable runtime SDK (`reai-site-sdk`), and legacy `reai-cloudflare-storefront` reference for older custom sites.
+- tools/reai-site-lint/: single zero-dependency Go linter (distributed as prebuilt GitHub Release binaries and invoked via `tools/lint.mjs` / `npm run lint`).
 - starter/ and templates/storefront/: the complete standalone export used to refresh
   the separate public reai-storefront-starter provisioning repository.
 - docs/: focused API/integration guides. Each directory's AGENTS.md is for humans

@@ -12,7 +12,9 @@ ReAI owns published business data and checkout state.
 | demo/public/assets/ | Original design, browser cart, search and API explorer |
 | demo/seed/ | Fictional operator seed definitions; not deployed runtime data |
 | packages/reai-site-client/ | Native client checked against generated delivery declarations |
-| packages/reai-cloudflare-storefront/ | Reusable advanced integration for other private client implementations |
+| packages/reai-site-sdk/ | Composable runtime building blocks (security, cache, analytics, Turnstile, Public API client) distributed via GitHub Releases (`sdk-v*`) |
+| packages/reai-cloudflare-storefront/ | Legacy integration kept for older custom client repos (new sites use `packages/reai-site-sdk/`) |
+| tools/reai-site-lint/ | Single zero-dependency Go linter for sites and the operator hub, distributed as GitHub Release binaries (`lint-v*`) |
 | starter/ and templates/storefront/ | Simple standalone operational template export |
 
 The live shop and all three designs use one coherent storefront snapshot, direct product
