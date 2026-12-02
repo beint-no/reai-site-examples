@@ -23,6 +23,21 @@ var publicAutoActionsRepos = map[string]bool{
 	"new-movements":                 true,
 }
 
+func isPublicAutoActionsRepo(repo *RepoContext) bool {
+	if publicAutoActionsRepos[repo.Name] {
+		return true
+	}
+	if repo.Package != nil && (repo.Package.Name == "new-movements" || repo.Package.Name == "modchronos") {
+		return true
+	}
+	for _, w := range repo.Wranglers {
+		if w.Name == "modchronos" || w.Name == "newmovements-storefront" {
+			return true
+		}
+	}
+	return false
+}
+
 func ciRules() []Rule {
 	return []Rule{
 		{
@@ -30,7 +45,7 @@ func ciRules() []Rule {
 			Severity:    SeverityError,
 			Description: "Private customer-site GitHub Actions workflows must trigger only on workflow_dispatch (no push/pull_request/schedule)",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
-				if !repo.IsCustomer || publicAutoActionsRepos[repo.Name] {
+				if !repo.IsCustomer || isPublicAutoActionsRepo(repo) {
 					return nil
 				}
 				var out []Finding
