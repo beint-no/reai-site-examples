@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sourceRoots = [
-  path.join(repositoryRoot, "packages/reai-cloudflare-storefront"),
+  path.join(repositoryRoot, "packages/reai-site-sdk"),
   path.join(repositoryRoot, "starter/src"),
   path.join(repositoryRoot, "demo/src"),
 ];
@@ -31,12 +31,11 @@ for (const sourceRoot of sourceRoots) {
   }
 }
 
-const sharedWorker = await readFile(
-  path.join(repositoryRoot, "packages/reai-cloudflare-storefront/worker.mjs"),
-  "utf8",
-);
-if (!sharedWorker.includes('../reai-site-client/client.mjs')) {
-  failures.push("packages/reai-cloudflare-storefront/worker.mjs does not use @reai/site-client");
+for (const rel of ["starter/src/worker.js", "demo/src/worker.mjs"]) {
+  const src = await readFile(path.join(repositoryRoot, rel), "utf8");
+  if (!src.includes("reai-site-client/client.mjs")) {
+    failures.push(`${rel} does not use @reai/site-client`);
+  }
 }
 
 if (failures.length) {

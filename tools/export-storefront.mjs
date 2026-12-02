@@ -45,7 +45,14 @@ export async function exportStorefront(name, destination) {
           "../../packages/reai-site-client/client.mjs",
           "../packages/reai-site-client/client.mjs",
         )
+        .replaceAll("../../packages/reai-site-sdk/", "../packages/reai-site-sdk/")
         .replace("../../demo/src/catalog-filters.mjs", "./catalog-filters.mjs"),
+    );
+    const turnstilePath = path.join(destination, "src/turnstile.js");
+    const turnstileSrc = await readFile(turnstilePath, "utf8");
+    await writeFile(
+      turnstilePath,
+      turnstileSrc.replaceAll("../../packages/reai-site-sdk/", "../packages/reai-site-sdk/"),
     );
     await cp(
       path.join(root, "starter/.dev.vars.example"),

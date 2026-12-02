@@ -12,8 +12,7 @@ ReAI owns published business data and checkout state.
 | demo/public/assets/ | Original design, browser cart, search and API explorer |
 | demo/seed/ | Fictional operator seed definitions; not deployed runtime data |
 | packages/reai-site-client/ | Native client checked against generated delivery declarations |
-| packages/reai-site-sdk/ | Composable runtime building blocks (security, cache, analytics, Turnstile, Public API client) distributed via GitHub Releases (`sdk-v*`) |
-| packages/reai-cloudflare-storefront/ | Legacy integration kept for older custom client repos (new sites use `packages/reai-site-sdk/`) |
+| packages/reai-site-sdk/ | Composable runtime building blocks (security, cache, analytics, Turnstile, static-site Worker, Public API client) distributed via GitHub Releases (`sdk-v*`) |
 | tools/reai-site-lint/ | Single zero-dependency Go linter for sites and the operator hub, distributed as GitHub Release binaries (`lint-v*`) |
 | starter/ and templates/storefront/ | Simple standalone operational template export |
 
@@ -38,5 +37,5 @@ accepts only the configured ReAI HTTPS checkout origin. A return redirect does n
 prove payment, so it neither fabricates success nor clears the cart.
 
 For [static versus Site API](concepts.md#static-websites-and-site-api-websites),
-start with the concepts guide. For optional reusable cache/renderer integration,
-see [the package guide](../packages/reai-cloudflare-storefront/AGENTS.md).
+start with the concepts guide. For reusable runtime helpers, see
+[the SDK guide](../packages/reai-site-sdk/README.md).

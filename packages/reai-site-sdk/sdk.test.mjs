@@ -12,6 +12,7 @@ import {
   buildSitemapXml,
   createIsolatedSiteCache,
   createPublicApiClientFromEnv,
+  createStaticSiteWorker,
   createStorefrontAnalytics,
   deriveCacheScope,
   escapeHtml,
@@ -364,4 +365,47 @@ test("worker-html and worker-response escape XSS/JSON-LD, build XML sitemaps, an
   );
   assert.match(assetRes.headers.get("Cache-Control") || "", /max-age=3600/);
   assert.equal(assetRes.headers.get("X-Content-Type-Options"), "nosniff");
+});
+
+test("createStaticSiteWorker handles www redirect, workers.dev robots, security headers, caching, and beforeRequest", async () => {
+  const worker = createStaticSiteWorker({
+    canonicalHost: "example.no",
+    beforeRequest: ({ url }) => (url.pathname === "/ping" ? new Response("pong") : null),
+  });
+  const env = {
+    ASSETS: {
+      fetch: async (req) => {
+        const p = new URL(req.url).pathname;
+        if (p === "/missing") return new Response("Not Found", { status: 404 });
+        return new Response("ok", { status: 200 });
+      },
+    },
+  };
+
+  const redir = await worker.fetch(new Request("https://www.example.no/menu?a=1"), env, {});
+  assert.equal(redir.status, 301);
+  assert.equal(redir.headers.get("Location"), "https://example.no/menu?a=1");
+  assert.match(redir.headers.get("Strict-Transport-Security") || "", /max-age=31536000/);
+
+  const robots = await worker.fetch(new Request("https://preview.respiro.workers.dev/robots.txt"), env, {});
+  assert.equal(robots.status, 200);
+  assert.match(await robots.text(), /Disallow: \//);
+  assert.equal(robots.headers.get("X-Robots-Tag"), "noindex, nofollow");
+
+  const page = await worker.fetch(new Request("https://example.no/"), env, {});
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("Cache-Control") || "", /max-age=300/);
+  assert.ok(page.headers.get("Content-Security-Policy"));
+  assert.equal(page.headers.get("X-Content-Type-Options"), "nosniff");
+
+  const asset = await worker.fetch(new Request("https://example.no/hero.avif"), env, {});
+  assert.match(asset.headers.get("Cache-Control") || "", /max-age=3600/);
+
+  const notFound = await worker.fetch(new Request("https://example.no/missing"), env, {});
+  assert.equal(notFound.status, 404);
+  assert.equal(notFound.headers.get("Cache-Control"), "no-store");
+
+  const hook = await worker.fetch(new Request("https://example.no/ping"), env, {});
+  assert.equal(await hook.text(), "pong");
+  assert.match(hook.headers.get("Strict-Transport-Security") || "", /max-age=31536000/);
 });
