@@ -22,7 +22,7 @@ const includedDirs = [
 /** @param {string} dir @param {string[]} out */
 function collectFiles(dir, out) {
   for (const entry of readdirSync(dir).sort()) {
-    if (entry.startsWith(".") || entry.endsWith(".test.mjs") || entry.endsWith(".type-test.mjs")) {
+    if (entry.startsWith(".") || entry === "sdk-manifest.json" || entry.endsWith(".test.mjs") || entry.endsWith(".type-test.mjs")) {
       continue;
     }
     const abs = path.join(dir, entry);
