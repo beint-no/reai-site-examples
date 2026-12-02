@@ -345,7 +345,7 @@ function operationHref(key, method) {
   if (key.startsWith("customer-")) return "https://app.reai.no/openapi/site/ui";
   if (key.startsWith("checkout-")) return "/learn/merchant-checkout/";
   if (method === "POST") {
-    const guides = { newsletter: "/#newsletter", "stock-subscriptions": "/learn/back-in-stock/", analytics: "/ux/experiments/" };
+    const guides = { newsletter: "/#newsletter", "stock-subscriptions": "/learn/back-in-stock/", analytics: "/learn/analytics/" };
     return guides[key] ?? "/cart/";
   }
   const query = new URLSearchParams({ endpoint: key });

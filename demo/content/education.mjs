@@ -977,6 +977,40 @@ lessons.push(
     links: [["/learn/checkout-test/", ["Test fra 1 kr", "Test from 1 kr"]], ["/designs/trade/", ["Prøv bestillingslisten", "Try the order list"]], ["/learn/shipping/", ["Frakt og henting", "Shipping and pickup"]], ["/learn/business/", ["Faktura og EHF", "Invoice and EHF"]]],
     code: "Storefront → published catalog + variants + availability\nCheckout → payment OR unpaid invoice order\nReAI → order / fulfillment / invoice / refund\nSettlement + reconciliation → accounting\n\nA return URL ≠ confirmed payment\nA label ≠ delivery\nAn invoice order ≠ paid order",
     codeLabel: ["Én plattform, tydelige statuser.", "One platform, explicit statuses."]
+  },
+  {
+    slug: "analytics",
+    shortTitle: ["Analyse & UTM", "Analytics & UTM"],
+    icon: "↗",
+    tag: ["TRAFIKKILDER OG KONVERTERING", "TRAFFIC SOURCES AND CONVERSION"],
+    title: ["Personvernvennlig butikkanalyse med standard UTM-parametere.", "Privacy-friendly store analytics with standard UTM parameters."],
+    summary: ["Mål økter, handlekurver, kasser, bestillinger og omsetning per kanal, UTM-kilde, kampanje og henvisende domene — uten informasjonskapsler, klikk-ID-er eller persondata.", "Measure sessions, carts, checkouts, orders and revenue by channel, UTM source, campaign and referring domain — without cookies, click IDs or personal data."],
+    sections: [
+      {
+        title: ["Standard UTM og henvisende domene", "Standard UTMs and referring host"],
+        text: [
+          "På første sidevisning i en 30-minutters økt leser nettbutikken standard UTM-parametere (utm_source, utm_medium, utm_campaign, utm_content, utm_term) og eksternt henvisende domene (referrerHost — kun vertsnavn som google.no eller instagram.com, uten sti eller spørring). Rå URL-er, fulle henvisere og klikk-ID-er som fbclid og gclid sendes aldri til ReAI.",
+          "On the first page view of a 30-minute session, the storefront reads standard UTM parameters (utm_source, utm_medium, utm_campaign, utm_content, utm_term) and the external referring hostname (referrerHost — domain only, such as google.com or instagram.com, without path or query). Raw URLs, full referrers and click IDs such as fbclid and gclid never leave the browser."
+        ]
+      },
+      {
+        title: ["Kanalklassifisering på serveren og e-postmarkedsføring", "Server-side channel classification and email marketing"],
+        text: [
+          "ReAI klassifiserer trafikk på serveren (betalt sosialt, betalt søk, annet betalt, e-post, organisk sosialt, organisk søk, henvisning og direkte), slik at reglene kan forbedres uten å rulle ut nettbutikken på nytt. ReAIs egen e-postmarkedsføring merker lenker automatisk med utm_source=reai og utm_medium=email, så nyhetsbrev og e-postflyter tilskrives direkte.",
+          "ReAI classifies channels server-side (paid_social, paid_search, other_paid, email, organic_social, organic_search, referral and direct), so rules can evolve without redeploying storefronts. ReAI's built-in email marketing automatically tags links with utm_source=reai and utm_medium=email, so campaigns and flows are attributed out of the box."
+        ]
+      },
+      {
+        title: ["Varig ordreattribusjon og rapporter", "Permanent order attribution and reports"],
+        text: [
+          "Når kunden starter kassen, lagres første treffs UTM og referrerHost på kasseøkten. Dermed overlever ordre- og omsetningsattribusjon 180-dagers sletting av rå hendelser. Rapportene ligger under /store-analytics i ReAI (Kanaler, UTM-kilder, Kampanjer, Henvisninger) og i GET /api/store-analytics.",
+          "When checkout starts, first-touch UTM tags and referrerHost are snapshotted onto the checkout session so order and revenue attribution survives the 180-day raw-event retention window. View reports in ReAI at /store-analytics (Channels, UTM sources, Campaigns, Referrers) or via GET /api/store-analytics."
+        ]
+      }
+    ],
+    links: [["/api/", ["Se Site API-kontrakten", "Inspect the Site API contract"]], ["/learn/newsletter/", ["E-post og samtykke", "Email and consent"]], ["/learn/integration/", ["Integrasjon", "Integration"]]],
+    code: "POST /site/v1/analytics/events\n{\n  \"events\": [{\n    \"id\": \"...\", \"sessionId\": \"...\", \"kind\": \"page_view\", \"path\": \"/products/example\",\n    \"utmSource\": \"meta\", \"utmMedium\": \"paid_social\", \"utmCampaign\": \"winter_2026\",\n    \"referrerHost\": \"instagram.com\"\n  }],\n  \"emailVisitTracking\": true\n}\n\n→ GET /api/store-analytics → channels, utmSources, campaigns, referrers",
+    codeLabel: ["Anonyme hendelser inn, kanaler og kampanjer ut.", "Anonymous events in, channels and campaigns out."]
   }
 );
 
@@ -985,7 +1019,7 @@ export const operations = [
     "analytics",
     "POST",
     "/site/v1/analytics/events",
-    ["Avgrensede CRO-hendelser uten persondata", "Bounded CRO events without personal data"],
+    ["Anonyme butikkhendelser med UTM og henvisende domene (uten persondata)", "Anonymous store events with UTM parameters and referrerHost (no personal data)"],
   ],
   [
     "site",
@@ -1021,6 +1055,24 @@ export const operations = [
     [
       "Detaljer, bilder, varianter og eventuelle pakker",
       "Details, images, variants and optional bundles",
+    ],
+  ],
+  [
+    "product-reviews",
+    "GET",
+    "/site/v1/commerce/products/{handle}/reviews",
+    [
+      "Publiserte produktanmeldelser og gjennomsnittlig vurdering",
+      "Published product reviews and rating summary",
+    ],
+  ],
+  [
+    "product-review-submit",
+    "POST",
+    "/site/v1/commerce/products/{handle}/reviews",
+    [
+      "Send inn produktanmeldelse til moderering",
+      "Submit a product review for moderation",
     ],
   ],
   [

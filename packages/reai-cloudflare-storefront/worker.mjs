@@ -242,9 +242,31 @@ export function createReaiStorefrontWorker({
       return { error: jsonResponse({ error: messages.invalidLine }, 400, env) };
     }
 
+    /** @type {Array<[string, number]>} */
+    const attrFields = [
+      ["utmSource", 100],
+      ["utmMedium", 100],
+      ["utmCampaign", 150],
+      ["utmContent", 150],
+      ["utmTerm", 150],
+      ["referrerHost", 253],
+    ];
+    /** @type {Record<string, string>} */
+    const attribution = {};
+    for (const [key, maxLen] of attrFields) {
+      if (typeof body?.[key] === "string") {
+        const trimmed = body[key].trim();
+        if (trimmed && trimmed.length <= maxLen) attribution[key] = trimmed;
+      }
+    }
+
     /** @type {SiteCheckoutSessionRequest} */
     const checkoutBody = {
       lines,
+      ...(typeof body?.analyticsSessionId === "string" && VARIANT_ID.test(body.analyticsSessionId)
+        ? { analyticsSessionId: body.analyticsSessionId }
+        : {}),
+      ...attribution,
       returnUrl: new URL(publicPath(checkoutReturnPath), url.origin).href,
     };
     return { body: checkoutBody, idempotencyKey: rawKey || crypto.randomUUID() };
