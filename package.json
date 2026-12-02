@@ -27,10 +27,11 @@
     "workerd@1.20261127.1": true
   },
   "scripts": {
-    "check": "npm run typecheck && npm run check:client-boundary && npm test && npm run build && npm run check:workers && npm run check:docs && npm run check:contract && npm run check:dependencies",
+    "check": "npm run lint && npm run typecheck && npm run check:client-boundary && npm test && npm run build && npm run check:workers && npm run check:docs && npm run check:contract && npm run check:dependencies",
+    "lint": "node packages/reai-site-lint/cli.mjs --dir .",
     "typecheck": "tsc --project tsconfig.json",
     "check:client-boundary": "node tools/check-site-api-boundary.mjs",
-    "test": "node --test packages/reai-cloudflare-storefront/*.test.mjs packages/reai-site-client/*.test.mjs starter/src/*.test.js tools/*.test.mjs demo/src/*.test.mjs demo/tools/*.test.mjs",
+    "test": "node --test packages/reai-cloudflare-storefront/*.test.mjs packages/reai-site-client/*.test.mjs packages/reai-site-lint/*.test.mjs starter/src/*.test.js tools/*.test.mjs demo/src/*.test.mjs demo/tools/*.test.mjs",
     "build": "node tools/examples.mjs build storefront",
     "check:workers": "wrangler deploy --dry-run && node tools/examples.mjs check storefront",
     "check:docs": "node tools/check-docs.mjs",
