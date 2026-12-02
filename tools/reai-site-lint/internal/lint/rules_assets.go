@@ -1,0 +1,355 @@
+package lint
+
+import (
+	"fmt"
+	"strings"
+)
+
+const (
+	oversizedImageBytes = 500 * 1024 // 500 KB
+	maxCSSBytes         = 150 * 1024 // 150 KB (inspired by Shopify Theme Check AssetSizeCSS)
+	maxJSBytes          = 100 * 1024 // 100 KB (inspired by Shopify Theme Check AssetSizeJavaScript)
+)
+
+// isSocialOrFavicon reports whether relPath is a favicon, app icon, web manifest icon,
+// Open Graph / social preview card, or email-client image (e.g. email-logo.png) where
+// PNG/JPEG compatibility is intentionally required instead of AVIF.
+func isSocialOrFavicon(relPath string) bool {
+	if containsFoldASCII(relPath, "/email/") || containsFoldASCII(relPath, "/emails/") {
+		return true
+	}
+	base := relPath
+	if idx := strings.LastIndexByte(base, '/'); idx >= 0 {
+		base = base[idx+1:]
+	}
+	if hasPrefixFoldASCII(base, "favicon") ||
+		hasPrefixFoldASCII(base, "apple-touch-icon") ||
+		hasPrefixFoldASCII(base, "mask-icon") ||
+		hasPrefixFoldASCII(base, "mstile") ||
+		hasPrefixFoldASCII(base, "android-chrome") ||
+		hasPrefixFoldASCII(base, "manifest") {
+		return true
+	}
+	if len(base) >= 3 && hasPrefixFoldASCII(base, "og") && (base[2] == '-' || base[2] == '_' || base[2] == '.') {
+		return true
+	}
+	if len(base) >= 7 && hasPrefixFoldASCII(base, "social") && (base[6] == '-' || base[6] == '_' || base[6] == '.') {
+		return true
+	}
+	if len(base) >= 6 && hasPrefixFoldASCII(base, "email") && (base[5] == '-' || base[5] == '_' || base[5] == '.') {
+		return true
+	}
+	if len(base) >= 5 && hasPrefixFoldASCII(base, "mail") && (base[4] == '-' || base[4] == '_' || base[4] == '.') {
+		return true
+	}
+	if len(base) >= 11 && hasPrefixFoldASCII(base, "newsletter") && (base[10] == '-' || base[10] == '_' || base[10] == '.') {
+		return true
+	}
+	if len(base) >= 6 && hasPrefixFoldASCII(base, "icon-") && base[5] >= '0' && base[5] <= '9' {
+		return true
+	}
+	return false
+}
+
+// buildAvifMasterSet builds an O(1)-lookup set of source paths backed by sibling .avif renditions
+// (both direct "hero.avif" -> "hero" stem and responsive "hero.jpg.1440.<hash>.avif" -> "hero.jpg").
+func buildAvifMasterSet(assets []PublicAsset) (directAvif map[string]bool, renditionMasters map[string]bool) {
+	for _, a := range assets {
+		if a.Ext != ".avif" {
+			continue
+		}
+		if directAvif == nil {
+			directAvif = make(map[string]bool, 8)
+		}
+		directAvif[a.RelPath] = true
+		// Match "<source.ext>.<width>.<hash>.avif" (e.g. "hero.jpg.1440.deadbeef.avif").
+		for _, srcExt := range [...]string{".jpg.", ".jpeg.", ".png.", ".webp."} {
+			if idx := indexFoldASCII(a.RelPath, srcExt); idx > 0 {
+				if renditionMasters == nil {
+					renditionMasters = make(map[string]bool, 8)
+				}
+				renditionMasters[a.RelPath[:idx+len(srcExt)-1]] = true
+				break
+			}
+		}
+	}
+	return directAvif, renditionMasters
+}
+
+func hasAvifSiblingFast(a PublicAsset, directAvif, renditionMasters map[string]bool) bool {
+	if len(directAvif) == 0 {
+		return false
+	}
+	if renditionMasters[a.RelPath] {
+		return true
+	}
+	stem := a.RelPath[:len(a.RelPath)-len(a.Ext)]
+	return directAvif[stem+".avif"]
+}
+
+// findLegacyLibrary scans s with zero allocations for lazysizes, jquery(.min).js, or moment(.min).js.
+func findLegacyLibrary(s string) (string, int) {
+	if idx := indexFoldASCII(s, "lazysizes"); idx >= 0 {
+		return s[idx : idx+len("lazysizes")], idx
+	}
+	for _, lib := range [...]string{"jquery", "moment"} {
+		for i := 0; i < len(s); {
+			rel := indexFoldASCII(s[i:], lib)
+			if rel < 0 {
+				break
+			}
+			pos := i + rel
+			rest := s[pos+len(lib):]
+			if hasPrefixFoldASCII(rest, ".min.js") {
+				return s[pos : pos+len(lib)+7], pos
+			}
+			if hasPrefixFoldASCII(rest, ".js") {
+				return s[pos : pos+len(lib)+3], pos
+			}
+			i = pos + len(lib)
+		}
+	}
+	return "", -1
+}
+
+// isKebabFilename reports whether base matches ^[a-z0-9][a-z0-9.-]*$ with zero allocations.
+func isKebabFilename(base string) bool {
+	if len(base) == 0 {
+		return false
+	}
+	c0 := base[0]
+	if !((c0 >= 'a' && c0 <= 'z') || (c0 >= '0' && c0 <= '9')) {
+		return false
+	}
+	for i := 1; i < len(base); i++ {
+		c := base[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+func assetRules() []Rule {
+	return []Rule{
+		{
+			ID:          "assets/kebab-case-filename",
+			Severity:    SeverityError,
+			Description: "Require lowercase ASCII kebab-case filenames (^[a-z0-9][a-z0-9.-]*$) for public images, fonts, CSS, and JS",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				var out []Finding
+				checkPath := func(relPath string) {
+					base := relPath
+					if idx := strings.LastIndexByte(base, '/'); idx >= 0 {
+						base = base[idx+1:]
+					}
+					if !isKebabFilename(base) {
+						out = append(out, Finding{
+							Rule:     "assets/kebab-case-filename",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     relPath,
+							Message:  fmt.Sprintf("filename %q is not lowercase ASCII kebab-case", base),
+							Hint:     "rename using only lowercase letters, digits, hyphens (-), and dots (.) to avoid case-sensitivity 404s and URL encoding bugs",
+						})
+					}
+				}
+				for _, a := range repo.PublicAssets {
+					checkPath(a.RelPath)
+				}
+				for _, f := range repo.FrontendCSS {
+					checkPath(f.RelPath)
+				}
+				for _, f := range repo.FrontendJS {
+					checkPath(f.RelPath)
+				}
+				return out
+			},
+		},
+		{
+			ID:          "assets/no-legacy-bitmap",
+			Severity:    SeverityError,
+			Description: "Prohibit obsolete bitmap/animation formats (.bmp, .tif, .tiff, .gif) under public/",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				var out []Finding
+				for _, a := range repo.PublicAssets {
+					switch a.Ext {
+					case ".bmp", ".tif", ".tiff", ".gif":
+						out = append(out, Finding{
+							Rule:     "assets/no-legacy-bitmap",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     a.RelPath,
+							Message:  fmt.Sprintf("uses obsolete image format %q", a.Ext),
+							Hint:     "convert static images to .avif (or .svg for vectors) and animations to muted <video>",
+						})
+					}
+				}
+				return out
+			},
+		},
+		{
+			ID:          "assets/max-css-size",
+			Severity:    SeverityError,
+			Description: "Enforce a 150 KB size budget on public CSS stylesheets (inspired by Shopify Theme Check AssetSizeCSS)",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				var out []Finding
+				for _, f := range repo.FrontendCSS {
+					if len(f.Content) > maxCSSBytes {
+						out = append(out, Finding{
+							Rule:     "assets/max-css-size",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     f.RelPath,
+							Message:  fmt.Sprintf("stylesheet is %d KB (exceeds 150 KB budget)", len(f.Content)/1024),
+							Hint:     "split route-specific CSS or remove unused styles to keep first paint fast",
+						})
+					}
+				}
+				return out
+			},
+		},
+		{
+			ID:          "assets/max-js-size",
+			Severity:    SeverityError,
+			Description: "Enforce a 100 KB size budget on public browser JS files (inspired by Shopify Theme Check AssetSizeJavaScript)",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				var out []Finding
+				for _, f := range repo.FrontendJS {
+					if len(f.Content) > maxJSBytes {
+						out = append(out, Finding{
+							Rule:     "assets/max-js-size",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     f.RelPath,
+							Message:  fmt.Sprintf("browser script is %d KB (exceeds 100 KB budget)", len(f.Content)/1024),
+							Hint:     "split scripts per route or move logic server-side into the Worker to keep INP/TBT fast",
+						})
+					}
+				}
+				return out
+			},
+		},
+		{
+			ID:          "assets/no-legacy-libraries",
+			Severity:    SeverityError,
+			Description: "Prohibit legacy browser libraries (lazysizes, jQuery, Moment.js) in public HTML and JS",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				var out []Finding
+				check := func(files []SourceFile) {
+					for _, f := range files {
+						if matched, off := findLegacyLibrary(f.Content); matched != "" {
+							out = append(out, Finding{
+								Rule:     "assets/no-legacy-libraries",
+								Severity: SeverityError,
+								Repo:     repo.Name,
+								File:     f.RelPath,
+								Line:     lineNumberAt(f.Content, off),
+								Message:  fmt.Sprintf("references legacy library %q", matched),
+								Hint:     "use native browser APIs (<img loading=\"lazy\">, querySelector, fetch, Intl.DateTimeFormat / Temporal) instead",
+							})
+						}
+					}
+				}
+				check(repo.FrontendHTML)
+				check(repo.FrontendJS)
+				return out
+			},
+		},
+		{
+			ID:          "assets/prefer-avif",
+			Severity:    SeverityWarn,
+			Description: "Prefer AVIF over JPEG, PNG, and WebP for web raster images under public/ (excluding favicons, OG cards, and AVIF-backed masters)",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				if len(repo.PublicAssets) == 0 {
+					return nil
+				}
+				directAvif, renditionMasters := buildAvifMasterSet(repo.PublicAssets)
+				var nonAvif []string
+				for _, a := range repo.PublicAssets {
+					switch a.Ext {
+					case ".jpg", ".jpeg", ".png", ".webp":
+						if isSocialOrFavicon(a.RelPath) || hasAvifSiblingFast(a, directAvif, renditionMasters) {
+							continue
+						}
+						nonAvif = append(nonAvif, a.RelPath)
+					}
+				}
+				if len(nonAvif) == 0 {
+					return nil
+				}
+				examples := nonAvif
+				if len(examples) > 3 {
+					examples = examples[:3]
+				}
+				return []Finding{{
+					Rule:     "assets/prefer-avif",
+					Severity: SeverityWarn,
+					Repo:     repo.Name,
+					Message:  fmt.Sprintf("%d non-AVIF raster image(s) under public/ (e.g. %s)", len(nonAvif), strings.Join(examples, ", ")),
+					Hint:     "convert photographic/raster web images to .avif (30-50% smaller than WebP/JPEG with baseline browser support; keep PNG/JPEG only for favicons and og:image cards)",
+				}}
+			},
+		},
+		{
+			ID:          "assets/no-oversized-image",
+			Severity:    SeverityError,
+			Description: "Prohibit raster images larger than 500 KB under public/ that hurt LCP and bandwidth (excluding AVIF-backed source masters)",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				if len(repo.PublicAssets) == 0 {
+					return nil
+				}
+				var directAvif, renditionMasters map[string]bool
+				var avifSetBuilt bool
+				var out []Finding
+				for _, a := range repo.PublicAssets {
+					switch a.Ext {
+					case ".jpg", ".jpeg", ".png", ".webp", ".avif":
+						if a.Size > oversizedImageBytes {
+							if a.Ext != ".avif" {
+								if !avifSetBuilt {
+									directAvif, renditionMasters = buildAvifMasterSet(repo.PublicAssets)
+									avifSetBuilt = true
+								}
+								if hasAvifSiblingFast(a, directAvif, renditionMasters) {
+									continue
+								}
+							}
+							out = append(out, Finding{
+								Rule:     "assets/no-oversized-image",
+								Severity: SeverityError,
+								Repo:     repo.Name,
+								File:     a.RelPath,
+								Message:  fmt.Sprintf("raster image is %d KB (exceeds 500 KB budget)", a.Size/1024),
+								Hint:     "resize to display dimensions and re-encode as .avif (quality ~60-70) to protect LCP",
+							})
+						}
+					}
+				}
+				return out
+			},
+		},
+		{
+			ID:          "assets/prefer-woff2-fonts",
+			Severity:    SeverityWarn,
+			Description: "Prefer .woff2 over legacy webfont formats (.ttf, .otf, .eot, .woff) under public/",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				var out []Finding
+				for _, a := range repo.PublicAssets {
+					switch a.Ext {
+					case ".ttf", ".otf", ".eot", ".woff":
+						out = append(out, Finding{
+							Rule:     "assets/prefer-woff2-fonts",
+							Severity: SeverityWarn,
+							Repo:     repo.Name,
+							File:     a.RelPath,
+							Message:  fmt.Sprintf("uses legacy webfont format %q", a.Ext),
+							Hint:     "convert to .woff2 (30%+ smaller with universal modern browser support) and drop legacy font files",
+						})
+					}
+				}
+				return out
+			},
+		},
+	}
+}

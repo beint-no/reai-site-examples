@@ -72,6 +72,16 @@ test("exports a standalone site without a parent dependency or demo catalog", as
         await readdir(path.join(destination, "packages/reai-site-client"))
       ).includes("client.mjs"),
     );
+    assert.ok(
+      (
+        await readdir(path.join(destination, "packages/reai-site-sdk"))
+      ).includes("sdk-manifest.json"),
+    );
+    await assert.rejects(readdir(path.join(destination, "packages/reai-site-lint")));
+    assert.ok((await readdir(path.join(destination, "tools"))).includes("lint.mjs"));
+    assert.ok((await readdir(path.join(destination, "tools"))).includes("sync-sdk.mjs"));
+    assert.equal(pkg.scripts.lint, "node tools/lint.mjs");
+    assert.equal(wrangler.build?.command, "node tools/lint.mjs");
     await assert.rejects(readdir(path.join(destination, "examples")));
     const styles = await readFile(
       path.join(destination, "public/styles.css"),

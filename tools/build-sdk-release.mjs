@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Builds an immutable, checksum-verified release bundle for GitHub Releases
- * containing packages/reai-site-sdk/, packages/reai-site-client/, and packages/reai-site-lint/.
+ * containing packages/reai-site-sdk/ and packages/reai-site-client/.
  * Zero external dependencies.
  */
 
@@ -16,7 +16,6 @@ const outDir = path.join(rootDir, "dist", "sdk-release");
 const includedDirs = [
   "packages/reai-site-sdk",
   "packages/reai-site-client",
-  "packages/reai-site-lint",
 ];
 
 /** @param {string} dir @param {string[]} out */

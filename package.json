@@ -27,10 +27,11 @@
   },
   "scripts": {
     "check": "npm run lint && npm run typecheck && npm run check:client-boundary && npm test && npm run build && npm run check:workers && npm run check:docs && npm run check:contract && npm run check:dependencies",
-    "lint": "node packages/reai-site-lint/cli.mjs --dir .",
+    "lint": "node tools/lint.mjs",
     "typecheck": "tsc --project tsconfig.json",
     "check:client-boundary": "node tools/check-site-api-boundary.mjs",
-    "test": "node --test packages/reai-cloudflare-storefront/*.test.mjs packages/reai-site-client/*.test.mjs packages/reai-site-lint/*.test.mjs packages/reai-site-sdk/*.test.mjs starter/src/*.test.js tools/*.test.mjs demo/src/*.test.mjs demo/tools/*.test.mjs",
+    "test": "node --test packages/reai-cloudflare-storefront/*.test.mjs packages/reai-site-client/*.test.mjs packages/reai-site-sdk/*.test.mjs starter/src/*.test.js tools/*.test.mjs demo/src/*.test.mjs demo/tools/*.test.mjs",
+    "build:lint-release": "node tools/build-lint-release.mjs",
     "build:sdk-release": "node tools/build-sdk-release.mjs",
     "build": "node tools/examples.mjs build storefront",
     "check:workers": "wrangler deploy --dry-run && node tools/examples.mjs check storefront",
