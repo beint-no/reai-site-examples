@@ -771,6 +771,30 @@ function checkoutLines(body) {
   return lines;
 }
 
+function validOptionalString(value, maxLen) {
+  return value == null || (typeof value === "string" && value.length <= maxLen);
+}
+
+function extractAttribution(obj) {
+  if (!obj || typeof obj !== "object") return {};
+  const fields = [
+    ["utmSource", 100],
+    ["utmMedium", 100],
+    ["utmCampaign", 150],
+    ["utmContent", 150],
+    ["utmTerm", 150],
+    ["referrerHost", 253],
+  ];
+  const out = {};
+  for (const [key, maxLen] of fields) {
+    if (typeof obj[key] === "string") {
+      const trimmed = obj[key].trim();
+      if (trimmed && trimmed.length <= maxLen) out[key] = trimmed;
+    }
+  }
+  return out;
+}
+
 function sanitizeAnalyticsBatch(body) {
   if (
     !body ||
@@ -790,7 +814,7 @@ function sanitizeAnalyticsBatch(body) {
       !ANALYTICS_KINDS.has(event.kind) ||
       typeof event.path !== "string" ||
       !event.path.startsWith("/") ||
-      event.path.length > 256 ||
+      event.path.length > 500 ||
       event.path.includes("?") ||
       event.path.includes("#")
     )
@@ -812,6 +836,15 @@ function sanitizeAnalyticsBatch(body) {
     )
       return null;
     if (
+      !validOptionalString(event.utmSource, 100) ||
+      !validOptionalString(event.utmMedium, 100) ||
+      !validOptionalString(event.utmCampaign, 150) ||
+      !validOptionalString(event.utmContent, 150) ||
+      !validOptionalString(event.utmTerm, 150) ||
+      !validOptionalString(event.referrerHost, 253)
+    )
+      return null;
+    if (
       event.quantity != null &&
       (!Number.isInteger(event.quantity) ||
         event.quantity < 1 ||
@@ -828,6 +861,7 @@ function sanitizeAnalyticsBatch(body) {
       ...(event.campaignRecipient
         ? { campaignRecipient: event.campaignRecipient }
         : {}),
+      ...extractAttribution(event),
       ...(event.quantity != null ? { quantity: event.quantity } : {}),
     });
   }
@@ -1478,6 +1512,11 @@ async function handle(request, env, url, ctx) {
             {
               lines,
               returnUrl: returnTarget.href,
+              ...(typeof body?.analyticsSessionId === "string" &&
+              UUID.test(body.analyticsSessionId)
+                ? { analyticsSessionId: body.analyticsSessionId }
+                : {}),
+              ...extractAttribution(body),
             },
             context,
             idempotencyKey,
