@@ -985,6 +985,13 @@ lessons.push(
     tag: ["TRAFIKKILDER OG KONVERTERING", "TRAFFIC SOURCES AND CONVERSION"],
     title: ["Personvernvennlig butikkanalyse med standard UTM-parametere.", "Privacy-friendly store analytics with standard UTM parameters."],
     summary: ["Mål økter, handlekurver, kasser, bestillinger og omsetning per kanal, UTM-kilde, kampanje og henvisende domene — uten informasjonskapsler, klikk-ID-er eller persondata.", "Measure sessions, carts, checkouts, orders and revenue by channel, UTM source, campaign and referring domain — without cookies, click IDs or personal data."],
+    intro: ["Mål hvilke kanaler, annonsekampanjer, e-poster og henvisende domener som driver besøk og bestillinger i nettbutikken — uten informasjonskapsler, klikk-ID-er eller persondata.", "Measure which channels, ad campaigns, emails and referring domains drive visits and orders in your store — without cookies, click IDs or personal data."],
+    steps: [
+      ["På første sidevisning leser nettbutikken standard UTM-parametere og eksternt henvisende domene (referrerHost) til en 30-minutters økt i sessionStorage.", "On the first page view, the storefront reads standard UTM parameters and the external referring hostname (referrerHost) into a 30-minute sessionStorage session."],
+      ["Anonyme hendelser (page_view, product_view, add_to_cart) sendes gjennom Worker til POST /site/v1/analytics/events med respekt for GPC og DNT.", "Anonymous events (page_view, product_view, add_to_cart) are forwarded through the Worker to POST /site/v1/analytics/events while respecting GPC and DNT."],
+      ["Når kassen opprettes, lagres øktens UTM og referrerHost på kasseøkten slik at ordre- og omsetningsattribusjon bevares permanent.", "When checkout starts, the session's UTM tags and referrerHost are snapshotted onto the checkout session so order and revenue attribution is preserved permanently."],
+      ["ReAI klassifiserer kanaler på serveren og viser rapporter under /store-analytics og i GET /api/store-analytics.", "ReAI classifies channels server-side and exposes reports in /store-analytics and GET /api/store-analytics."]
+    ],
     sections: [
       {
         title: ["Standard UTM og henvisende domene", "Standard UTMs and referring host"],
