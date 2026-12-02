@@ -164,7 +164,7 @@
       { Cream: "-cream", Green: "-green", Black: "-black", Sand: "-sand" }[
         item.color
       ] || "";
-    image.src = `/assets/${style}${suffix}.jpg`;
+    image.src = `/assets/${style}${suffix}.avif`;
     image.alt = `${supply ? "Field pack" : "Essential crewneck"} / ${item.color}`;
 
     page.querySelector("[data-scenario-availability]").textContent = !item.size
