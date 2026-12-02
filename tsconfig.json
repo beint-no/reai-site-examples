@@ -24,6 +24,7 @@
   },
   "include": [
     "packages/reai-site-client/**/*.mjs",
+    "packages/reai-site-lint/**/*.mjs",
     "packages/reai-cloudflare-storefront/worker.mjs",
     "templates/*/worker.js",
     "demo/src/worker.mjs"
