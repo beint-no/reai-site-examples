@@ -675,3 +675,53 @@ test("caches site and storefront reads with Cloudflare Cache API and ETag SWR", 
     },
   );
 });
+
+test("isolates demo site and storefront cache entries across origins and credentials", async (context) => {
+  const entries = new Map();
+  const originalCaches = globalThis.caches;
+  globalThis.caches = {
+    default: {
+      async match(req) {
+        const hit = entries.get(req.url);
+        return hit ? hit.clone() : undefined;
+      },
+      async put(req, res) {
+        entries.set(req.url, res.clone());
+      },
+    },
+  };
+  context.after(() => {
+    globalThis.caches = originalCaches;
+  });
+
+  await mocked(
+    async () => {
+      const a = await worker.fetch(
+        new Request("https://demo-a.respiro.workers.dev/shop/"),
+        { ...env, REAI_SITE_CREDENTIAL: "cred-a" },
+        {},
+      );
+      const b = await worker.fetch(
+        new Request("https://demo-b.respiro.workers.dev/shop/"),
+        { ...env, REAI_SITE_CREDENTIAL: "cred-b" },
+        {},
+      );
+      assert.equal(a.status, 200);
+      assert.equal(b.status, 200);
+      assert.equal(entries.size, 4);
+      for (const key of entries.keys()) {
+        assert.doesNotMatch(key, /reai-demo-cache\.invalid/);
+      }
+    },
+    async (input) => {
+      const u = String(input);
+      if (u.endsWith("/site")) return site();
+      return Response.json({
+        locale: "nb-NO",
+        currency: "NOK",
+        products: [],
+        collections: [],
+      });
+    },
+  );
+});

@@ -114,10 +114,18 @@ async function writeDemoCache(cacheKey, value, etag = null) {
     console.error("Demo cache write failed", error);
   }
 }
-/** @param {ReaiSiteClient} client @param {string} baseUrl @param {ExecutionContext} ctx */
-async function getCachedSite(client, baseUrl, ctx) {
-  const host = new URL(baseUrl).host;
-  const cacheKey = `https://reai-demo-cache.invalid/site/${encodeURIComponent(host)}`;
+/** @param {string} origin @param {string} apiUrl @param {string | undefined} credential */
+async function demoCachePrefix(origin, apiUrl, credential) {
+  const scope = new TextEncoder().encode(JSON.stringify([origin, apiUrl, credential || ""]));
+  const digest = await crypto.subtle.digest("SHA-256", scope);
+  const hex = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `https://reai-site-cache.invalid/demo/${hex}`;
+}
+/** @param {ReaiSiteClient} client @param {string} cachePrefix @param {ExecutionContext} ctx */
+async function getCachedSite(client, cachePrefix, ctx) {
+  const cacheKey = `${cachePrefix}/site`;
   const cached = await readDemoCache(cacheKey);
   const refresh = async () => {
     const site = await data(client.site());
@@ -143,10 +151,9 @@ async function getCachedSite(client, baseUrl, ctx) {
   }
   return refresh();
 }
-/** @param {ReaiSiteClient} client @param {string} baseUrl @param {{ market: string, locale: string }} delivery @param {ExecutionContext} ctx */
-async function getCachedStorefront(client, baseUrl, delivery, ctx) {
-  const host = new URL(baseUrl).host;
-  const cacheKey = `https://reai-demo-cache.invalid/storefront/${encodeURIComponent(host)}/${encodeURIComponent(delivery.market)}/${encodeURIComponent(delivery.locale)}`;
+/** @param {ReaiSiteClient} client @param {string} cachePrefix @param {{ market: string, locale: string }} delivery @param {ExecutionContext} ctx */
+async function getCachedStorefront(client, cachePrefix, delivery, ctx) {
+  const cacheKey = `${cachePrefix}/storefront/${encodeURIComponent(delivery.market)}/${encodeURIComponent(delivery.locale)}`;
   const cached = await readDemoCache(cacheKey);
   const refresh = async () => {
     const result = await client.storefront(delivery, cached?.etag || null);
@@ -466,7 +473,12 @@ async function handleDemo(request, env, ctx, url) {
           );
         return response({ accepted: true }, 200, true);
       }
-      const site = await getCachedSite(client, apiBaseUrl, ctx);
+      const cachePrefix = await demoCachePrefix(
+        url.origin,
+        apiBaseUrl,
+        env.REAI_SITE_CREDENTIAL,
+      );
+      const site = await getCachedSite(client, cachePrefix, ctx);
       const selected =
         site.markets?.find((m) => m.handle === env.DEMO_MARKET) ||
         site.markets?.find((m) => m.default) ||
@@ -648,7 +660,7 @@ async function handleDemo(request, env, ctx, url) {
           );
         return response(await data(result), 200, true);
       }
-      const store = await getCachedStorefront(client, apiBaseUrl, delivery, ctx);
+      const store = await getCachedStorefront(client, cachePrefix, delivery, ctx);
       if (
         ["/designs/studio", "/designs/atelier", "/designs/supply"].includes(
           path,

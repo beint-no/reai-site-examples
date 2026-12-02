@@ -511,3 +511,58 @@ test("sets HSTS only on HTTPS, noindex on workers.dev, redirects www to canonica
   assert.equal(errPage.status, 502);
   assert.equal(await errPage.text(), "UNAVAILABLE_PAGE");
 });
+
+test("isolates storefront cache entries across origins and site tokens even with the same cacheKey", async (context) => {
+  const entries = new Map();
+  const originalCaches = globalThis.caches;
+  const originalFetch = globalThis.fetch;
+  globalThis.caches = {
+    default: {
+      async match(req) {
+        const hit = entries.get(req.url);
+        return hit ? hit.clone() : undefined;
+      },
+      async put(req, res) {
+        entries.set(req.url, res.clone());
+      },
+    },
+  };
+  context.after(() => {
+    globalThis.caches = originalCaches;
+    globalThis.fetch = originalFetch;
+  });
+
+  globalThis.fetch = async (input, init) => {
+    const auth = init?.headers?.get?.("Authorization") || "";
+    const isStoreA = auth.includes("token-a");
+    return Response.json({
+      catalogVersion: 1,
+      marketId: "m1",
+      marketHandle: "default",
+      locale: "en",
+      currency: "NOK",
+      products: [{ id: isStoreA ? "p-a" : "p-b", handle: isStoreA ? "item-a" : "item-b", title: isStoreA ? "Item A" : "Item B", variants: [] }],
+      collections: [],
+    });
+  };
+
+  const sharedWorker = createReaiStorefrontWorker({
+    cacheKey: "shared-key",
+    storefront,
+    market: "default",
+    locale: "en",
+  });
+
+  const resA = await sharedWorker.fetch(new Request("https://store-a.respiro.workers.dev/reai/catalog"), {
+    REAI_SITE_TOKEN: "token-a",
+  });
+  const bodyA = await resA.json();
+  assert.equal(bodyA.products[0].handle, "item-a");
+
+  const resB = await sharedWorker.fetch(new Request("https://store-b.respiro.workers.dev/reai/catalog"), {
+    REAI_SITE_TOKEN: "token-b",
+  });
+  const bodyB = await resB.json();
+  assert.equal(bodyB.products[0].handle, "item-b");
+  assert.equal(entries.size, 2);
+});

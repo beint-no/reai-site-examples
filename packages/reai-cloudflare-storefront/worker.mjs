@@ -74,8 +74,13 @@ function securityHeaders(headers, env) {
   return headers;
 }
 
-function cacheRequest(cacheKey) {
-  return new Request(`https://reai-storefront-cache.invalid/${encodeURIComponent(cacheKey)}`);
+async function scopedCacheRequest(parts) {
+  const scope = new TextEncoder().encode(JSON.stringify(parts));
+  const digest = await crypto.subtle.digest("SHA-256", scope);
+  const hex = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return new Request(`https://reai-site-cache.invalid/storefront/${hex}`);
 }
 
 function normalizePathPrefix(pathPrefix = "") {
@@ -138,7 +143,15 @@ export function createReaiStorefrontWorker({
   const canonicalLocale = resolvedLocale;
   const canonicalMarket = String(market).trim().toLowerCase();
   if (!MARKET_HANDLE.test(canonicalMarket)) throw new TypeError(`Invalid market: ${market}`);
-  const storefrontCache = cacheRequest(`${cacheKey}:${canonicalMarket}:${canonicalLocale}`);
+  const storefrontCacheRequest = (env, origin) =>
+    scopedCacheRequest([
+      cacheKey,
+      origin,
+      siteBaseUrl(env),
+      env.REAI_SITE_TOKEN || "",
+      canonicalMarket,
+      canonicalLocale,
+    ]);
   const publicPath = (pathname) => {
     const value = pathname.startsWith("/") ? pathname : `/${pathname}`;
     return pathPrefix ? `${pathPrefix}${value === "/" ? "/" : value}` : value;
@@ -313,9 +326,9 @@ export function createReaiStorefrontWorker({
     };
   }
 
-  async function readCachedStorefront() {
+  async function readCachedStorefront(cacheReq) {
     try {
-      const cached = await caches.default.match(storefrontCache);
+      const cached = await caches.default.match(cacheReq);
       if (!cached) return null;
       return {
         store: await cached.json(),
@@ -326,9 +339,9 @@ export function createReaiStorefrontWorker({
     return null;
   }
 
-  async function writeCachedStorefront(store, etag) {
+  async function writeCachedStorefront(cacheReq, store, etag) {
     try {
-      await caches.default.put(storefrontCache, new Response(JSON.stringify(store), {
+      await caches.default.put(cacheReq, new Response(JSON.stringify(store), {
         headers: {
           "Content-Type": "application/json; charset=utf-8",
           "Cache-Control": `public, max-age=${STOREFRONT_CACHE_RETENTION_SECONDS}`,
@@ -339,20 +352,21 @@ export function createReaiStorefrontWorker({
     } catch (error) { console.error("storefront cache write failed", error); }
   }
 
-  async function refreshStorefront(env, cached) {
+  async function refreshStorefront(env, cacheReq, cached) {
     // Worker I/O belongs to the invoking request. Sharing an in-flight promise
     // can leave later visitors waiting on a canceled request's refresh forever.
     const refreshed = await buildStorefront(env, cached);
-    await writeCachedStorefront(refreshed.store, refreshed.etag);
+    await writeCachedStorefront(cacheReq, refreshed.store, refreshed.etag);
     return {
       store: refreshed.store,
       cacheStatus: refreshed.revalidated ? "REVALIDATED" : cached ? "REFRESH" : "MISS",
     };
   }
 
-  async function getStorefront(env, executionContext) {
-    const cached = await readCachedStorefront();
-    if (!cached) return refreshStorefront(env, null);
+  async function getStorefront(env, origin, executionContext) {
+    const cacheReq = await storefrontCacheRequest(env, origin);
+    const cached = await readCachedStorefront(cacheReq);
+    if (!cached) return refreshStorefront(env, cacheReq, null);
     const age = Date.now() - cached.cachedAt;
     if (age <= STOREFRONT_FRESH_MILLISECONDS) {
       return { store: cached.store, cacheStatus: "HIT" };
@@ -361,11 +375,11 @@ export function createReaiStorefrontWorker({
       age <= STOREFRONT_FRESH_MILLISECONDS + STOREFRONT_STALE_WHILE_REVALIDATE_MILLISECONDS &&
       executionContext?.waitUntil
     ) {
-      executionContext.waitUntil(refreshStorefront(env, cached).catch(console.error));
+      executionContext.waitUntil(refreshStorefront(env, cacheReq, cached).catch(console.error));
       return { store: cached.store, cacheStatus: "STALE" };
     }
     try {
-      return await refreshStorefront(env, cached);
+      return await refreshStorefront(env, cacheReq, cached);
     } catch {
       return { store: cached.store, cacheStatus: "STALE_IF_ERROR" };
     }
@@ -449,7 +463,7 @@ export function createReaiStorefrontWorker({
       && !route.startsWith("/reai/products/")
       && !route.startsWith("/reai/collections/")
     ) return null;
-    const cached = await getStorefront(env, executionContext);
+    const cached = await getStorefront(env, new URL(request.url).origin, executionContext);
     const resolved = cachedCommerceBody(route, cached.store);
     if (!resolved) return null;
     const entityTag = cacheEntityTag(resolved.key, cached.store);
@@ -574,7 +588,7 @@ export function createReaiStorefrontWorker({
     let store;
     let cacheStatus;
     try {
-      const cached = await getStorefront(env, executionContext);
+      const cached = await getStorefront(env, new URL(request.url).origin, executionContext);
       store = cached.store;
       cacheStatus = cached.cacheStatus;
     } catch (error) {
