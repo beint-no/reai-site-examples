@@ -620,8 +620,47 @@ func TestDualApiAndAssetCaseLintRules(t *testing.T) {
 		"worker/public-api-client-boundary",
 		"public-api/no-browser-token-leak",
 		"public-api/no-edge-cache",
-		"worker/standard-reai-env-vars",
+		"worker/external-fetch-timeout",
 		"assets/local-refs-case-match",
+	} {
+		if !got[want] {
+			t.Fatalf("expected rule %s to fire; got findings: %+v", want, findings)
+		}
+	}
+}
+
+func TestFleetConventionLintRules(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("AGENTS.md", "# Demo\n")
+	write(".gitignore", "node_modules\n")
+	write("package.json", `{"name":"demo","engines":{"node":">=26"},"scripts":{"check":"echo ok"},"devDependencies":{"wrangler":"4.169.1"}}`)
+	write("public/a.avif", "identical-image-payload-bytes")
+	write("public/b.avif", "identical-image-payload-bytes")
+
+	hub, err := DiscoverSingleRepo(dir, DefaultPolicy())
+	if err != nil {
+		t.Fatalf("DiscoverSingleRepo: %v", err)
+	}
+	findings := Run(hub, Options{})
+	got := map[string]bool{}
+	for _, f := range findings {
+		got[f.Rule] = true
+	}
+	for _, want := range []string{
+		"structure/gitignore-secrets",
+		"pkg/private-and-esm",
+		"pkg/lint-script",
+		"assets/no-duplicate-files",
 	} {
 		if !got[want] {
 			t.Fatalf("expected rule %s to fire; got findings: %+v", want, findings)

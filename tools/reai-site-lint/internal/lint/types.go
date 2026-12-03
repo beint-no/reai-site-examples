@@ -104,6 +104,8 @@ type WranglerRoute struct {
 type PackageJSON struct {
 	RelPath         string
 	Name            string
+	Private         bool
+	Type            string
 	License         string
 	Engines         map[string]string
 	Dependencies    map[string]string
@@ -153,10 +155,12 @@ type RepoContext struct {
 	FrontendJS    []SourceFile
 	// PublicFiles maps each discovered public root (e.g. "public" or "demo/public")
 	// to the set of root-relative file paths ("/styles.css", "/assets/logo.svg") present on disk.
-	PublicFiles  map[string]map[string]bool
-	PublicAssets []PublicAsset
-	LicenseFiles []string
-	GHPagesFiles []string
+	PublicFiles   map[string]map[string]bool
+	PublicAssets  []PublicAsset
+	Gitignore     *SourceFile
+	HasLintRunner bool
+	LicenseFiles  []string
+	GHPagesFiles  []string
 
 	cachedWorkerCode      string
 	cachedWorkerCodeLower string

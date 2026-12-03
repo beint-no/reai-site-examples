@@ -268,6 +268,12 @@ func discoverRepoAt(abs string, sub SubmoduleInfo) *RepoContext {
 			break
 		}
 	}
+	if data, err := os.ReadFile(filepath.Join(abs, ".gitignore")); err == nil {
+		repo.Gitignore = &SourceFile{RelPath: ".gitignore", Content: string(data)}
+	}
+	if _, err := os.Stat(filepath.Join(abs, "tools", "lint.mjs")); err == nil {
+		repo.HasLintRunner = true
+	}
 
 	wfDir := filepath.Join(abs, ".github", "workflows")
 	if wfEntries, err := os.ReadDir(wfDir); err == nil {
@@ -456,6 +462,8 @@ func isWorkerSourcePath(rel string) bool {
 func parsePackageJSON(rel string, data []byte) *PackageJSON {
 	var raw struct {
 		Name            string            `json:"name"`
+		Private         bool              `json:"private"`
+		Type            string            `json:"type"`
 		License         string            `json:"license"`
 		Engines         map[string]string `json:"engines"`
 		Dependencies    map[string]string `json:"dependencies"`
@@ -469,6 +477,8 @@ func parsePackageJSON(rel string, data []byte) *PackageJSON {
 		return pkg
 	}
 	pkg.Name = raw.Name
+	pkg.Private = raw.Private
+	pkg.Type = strings.TrimSpace(raw.Type)
 	pkg.License = strings.TrimSpace(raw.License)
 	pkg.Engines = raw.Engines
 	pkg.Dependencies = raw.Dependencies

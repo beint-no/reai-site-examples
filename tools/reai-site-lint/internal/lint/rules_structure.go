@@ -179,5 +179,41 @@ func structureRules() []Rule {
 				return out
 			},
 		},
+		{
+			ID:          "structure/gitignore-secrets",
+			Severity:    SeverityError,
+			Description: "Every site repository .gitignore must ignore .dev.vars, .wrangler, and node_modules",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				if repo.AbsPath == "" || repo.Package == nil {
+					return nil
+				}
+				if repo.Gitignore == nil {
+					return []Finding{{
+						Rule:     "structure/gitignore-secrets",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     ".gitignore",
+						Message:  "missing .gitignore (must ignore .dev.vars, .wrangler, and node_modules)",
+					}}
+				}
+				var missing []string
+				for _, req := range []string{".dev.vars", ".wrangler", "node_modules"} {
+					if !strings.Contains(repo.Gitignore.Content, req) {
+						missing = append(missing, req)
+					}
+				}
+				if len(missing) > 0 {
+					return []Finding{{
+						Rule:     "structure/gitignore-secrets",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     ".gitignore",
+						Message:  fmt.Sprintf(".gitignore is missing required ignore entries: %s", strings.Join(missing, ", ")),
+						Hint:     "add .dev.vars, .wrangler, and node_modules to .gitignore so local secrets and build artifacts are never committed",
+					}}
+				}
+				return nil
+			},
+		},
 	}
 }
