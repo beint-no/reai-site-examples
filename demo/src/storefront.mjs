@@ -253,7 +253,7 @@ export function renderGrid(products, store) {
     ? `<div class="product-grid">${products.map((p) => card(p, store)).join("")}</div>`
     : `<div class="empty-state">✳<p>${copy[language(store.locale)].empty}</p></div>`;
 }
-/** @param {(Omit<import("../../packages/reai-site-client/site-api.d.ts").components["schemas"]["SiteStorefrontCollectionRes"], "products"> & {products: import("../../packages/reai-site-client/site-api.d.ts").components["schemas"]["SiteDeliveryProductRes"][]}) | null} [collection] */
+/** @param {(Omit<import("../../reai/client/site-api.d.ts").components["schemas"]["SiteStorefrontCollectionRes"], "products"> & {products: import("../../reai/client/site-api.d.ts").components["schemas"]["SiteDeliveryProductRes"][]}) | null} [collection] */
 export function renderShop(store, context, collection = null) {
   const lang = language(context.locale),
     t = copy[lang],

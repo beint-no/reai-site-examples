@@ -14,8 +14,8 @@ test("exports a standalone site without a parent dependency or demo catalog", as
       path.join(destination, "src/worker.js"),
       "utf8",
     );
-    assert.match(worker, /\.\.\/packages\/reai-site-client\/client\.mjs/);
-    assert.doesNotMatch(worker, /\.\.\/\.\.\/packages/);
+    assert.match(worker, /\.\.\/reai\/client\/index\.mjs/);
+    assert.doesNotMatch(worker, /\.\.\/\.\.\/reai/);
     assert.match(worker, /\.\/catalog-filters\.mjs/);
     assert.doesNotMatch(worker, /\.\.\/\.\.\/demo/);
     const filters = await readFile(
@@ -49,7 +49,7 @@ test("exports a standalone site without a parent dependency or demo catalog", as
     );
     assert.equal(pkg.devDependencies.wrangler, "4.169.1");
     assert.equal(pkg.allowScripts["workerd@1.20261127.1"], true);
-    assert.match(pkg.scripts.check, /packages\/reai-site-client\/\*\.test\.mjs/);
+    assert.match(pkg.scripts.check, /reai\/client\/\*\.test\.mjs/);
     assert.match(pkg.scripts.check, /wrangler deploy --dry-run/);
     const wrangler = JSON.parse(
       await readFile(path.join(destination, "wrangler.jsonc"), "utf8"),
@@ -69,15 +69,16 @@ test("exports a standalone site without a parent dependency or demo catalog", as
     assert.match(worker, /stock\/subscribe/);
     assert.ok(
       (
-        await readdir(path.join(destination, "packages/reai-site-client"))
-      ).includes("client.mjs"),
+        await readdir(path.join(destination, "reai/client"))
+      ).includes("index.mjs"),
     );
     assert.ok(
       (
-        await readdir(path.join(destination, "packages/reai-site-sdk"))
-      ).includes("sdk-manifest.json"),
+        await readdir(path.join(destination, "reai/sdk"))
+      ).includes("manifest.json"),
     );
-    await assert.rejects(readdir(path.join(destination, "packages/reai-site-lint")));
+    await assert.rejects(readdir(path.join(destination, "reai/lint")));
+    await assert.rejects(readdir(path.join(destination, "packages")));
     assert.ok((await readdir(path.join(destination, "tools"))).includes("lint.mjs"));
     assert.ok((await readdir(path.join(destination, "tools"))).includes("sync-sdk.mjs"));
     assert.equal(pkg.scripts.lint, "node tools/lint.mjs");

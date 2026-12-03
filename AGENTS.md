@@ -1,15 +1,14 @@
 # ReAI Site Examples
 
-Public reference repository for building websites and storefronts on ReAI: the live demo at [nettbutikk.reai.no](https://nettbutikk.reai.no), the Site API client, `@reai/site-sdk`, `reai-site-lint`, and the standalone storefront starter.
+Public reference repository for building websites and storefronts on ReAI: the shared `reai/` libraries and linter, the standalone storefront starter, and the live demo at [nettbutikk.reai.no](https://nettbutikk.reai.no).
 
 ## Structure
 
-- `demo/`: live demo Worker (`nettbutikk.reai.no`), interactive showcases, and offline seed fixtures.
-- `packages/reai-site-client/`: typed ESM client for `/site/v1/*` (checked against generated OpenAPI types).
-- `packages/reai-site-sdk/`: zero-dependency runtime helpers for Cloudflare Workers and browsers.
-- `tools/reai-site-lint/`: zero-dependency Go linter distributed via GitHub Releases (`lint-v*`) and invoked by `tools/lint.mjs`.
-- `starter/` & `templates/storefront/`: source for the standalone `reai-storefront-starter` template export.
+- `reai/`: **everything shared across repositories** (`reai/client/` Site API client, `reai/sdk/` Worker + browser runtime helpers, `reai/lint/` zero-dependency Go linter). See [reai/README.md](reai/README.md).
+- `starter/`: standalone storefront template exported to `beint-no/reai-storefront-starter`.
+- `demo/`: live demo Worker (`nettbutikk.reai.no`), showcases, and offline seed fixtures.
 - `docs/`: focused integration guides for humans and agents.
+- `tools/`: repository-local scripts (lint/SDK runners, release builders, starter exporter, OpenAPI checks).
 
 ## Local workflow
 
@@ -40,6 +39,6 @@ npm run export -- storefront /absolute/path/to/new-repo
 - [Site management API](docs/management.md)
 - [Cloudflare deployment](docs/cloudflare-deployment.md)
 - [Troubleshooting](docs/troubleshooting.md)
-- [`@reai/site-sdk`](packages/reai-site-sdk/README.md) · [`reai-site-lint`](tools/reai-site-lint/README.md)
+- [Shared libraries (`reai/`)](reai/README.md) · [`reai-site-lint`](reai/lint/README.md)
 
 OpenAPI explorers: [Site delivery API](https://app.reai.no/openapi/site/ui) · [Public management API](https://app.reai.no/openapi/public/ui)

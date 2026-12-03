@@ -2,7 +2,7 @@ import { documentHtml, escapeHtml, language, money } from "./storefront.mjs";
 
 const h = escapeHtml;
 
-/** @param {any} context @param {import("../../packages/reai-site-client/site-api.d.ts").components["schemas"]["SiteCheckoutDetailsDto"] | null} [checkout] */
+/** @param {any} context @param {import("../../reai/client/site-api.d.ts").components["schemas"]["SiteCheckoutDetailsDto"] | null} [checkout] */
 export function renderMerchantCheckout(context, checkout = null) {
   const nb = language(context.locale) === "nb";
   const title = nb ? "Merchant checkout · ReAI" : "Merchant checkout · ReAI";

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sourceRoots = [
-  path.join(repositoryRoot, "packages/reai-site-sdk"),
+  path.join(repositoryRoot, "reai/sdk"),
   path.join(repositoryRoot, "starter/src"),
   path.join(repositoryRoot, "demo/src"),
 ];
@@ -33,8 +33,8 @@ for (const sourceRoot of sourceRoots) {
 
 for (const rel of ["starter/src/worker.js", "demo/src/worker.mjs"]) {
   const src = await readFile(path.join(repositoryRoot, rel), "utf8");
-  if (!src.includes("reai-site-client/client.mjs")) {
-    failures.push(`${rel} does not use @reai/site-client`);
+  if (!src.includes("reai/client/index.mjs")) {
+    failures.push(`${rel} does not use reai/client`);
   }
 }
 

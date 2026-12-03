@@ -30,7 +30,7 @@
     "lint": "node tools/lint.mjs",
     "typecheck": "tsc --project tsconfig.json",
     "check:client-boundary": "node tools/check-site-api-boundary.mjs",
-    "test": "node --test packages/reai-site-client/*.test.mjs packages/reai-site-sdk/*.test.mjs starter/src/*.test.js tools/*.test.mjs demo/src/*.test.mjs demo/tools/*.test.mjs",
+    "test": "node --test reai/client/*.test.mjs reai/sdk/*.test.mjs starter/src/*.test.js tools/*.test.mjs demo/src/*.test.mjs demo/tools/*.test.mjs",
     "build:lint-release": "node tools/build-lint-release.mjs",
     "build:sdk-release": "node tools/build-sdk-release.mjs",
     "build": "node tools/examples.mjs build storefront",

@@ -1,6 +1,6 @@
 // @ts-check
 /** @typedef {{ REAI_SITE_CREDENTIAL?: string, REAI_API_BASE_URL?: string, DEMO_MARKET?: string, DEMO_CHECKOUT_ENABLED?: string, CHECKOUT_ENABLED?: string, DEMO_PAYMENT_MODE?: string, DEMO_MERCHANT_NAME?: string, DEMO_MERCHANT_ORG_NUMBER?: string, DEMO_PREVIEW?: string, TURNSTILE_SECRET_KEY?: string, NEWSLETTER_RATE_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> }, ASSETS: Fetcher }} DemoEnv */
-import { ReaiSiteClient } from "../../packages/reai-site-client/client.mjs";
+import { ReaiSiteClient } from "../../reai/client/index.mjs";
 import { storeContent as starterContent } from "../../starter/src/store-content.js";
 import starter from "../../starter/src/worker.js";
 import { humanCheckFailed } from "../../starter/src/turnstile.js";
@@ -190,7 +190,7 @@ async function getCachedStorefront(client, cachePrefix, delivery, ctx) {
   }
   return refresh();
 }
-/** @template T @param {Promise<import("../../packages/reai-site-client/client.mjs").SiteApiResponse<T>>} result @returns {Promise<T>} */
+/** @template T @param {Promise<import("../../reai/client/index.mjs").SiteApiResponse<T>>} result @returns {Promise<T>} */
 async function data(result) {
   const r = (await result).response;
   if (!r.ok)

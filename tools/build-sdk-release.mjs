@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Builds an immutable, checksum-verified release bundle for GitHub Releases
- * containing packages/reai-site-sdk/.
+ * containing reai/client/ and reai/sdk/ with reai/sdk/manifest.json.
  * Zero external dependencies.
  */
 
@@ -9,18 +9,19 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { SDK_PACKAGE, SDK_VERSION } from "../packages/reai-site-sdk/version.mjs";
+import { SDK_PACKAGE, SDK_VERSION } from "../reai/sdk/version.mjs";
 
 const rootDir = path.resolve(import.meta.dirname, "..");
 const outDir = path.join(rootDir, "dist", "sdk-release");
 const includedDirs = [
-  "packages/reai-site-sdk",
+  "reai/client",
+  "reai/sdk",
 ];
 
 /** @param {string} dir @param {string[]} out */
 function collectFiles(dir, out) {
   for (const entry of readdirSync(dir).sort()) {
-    if (entry.startsWith(".") || entry === "sdk-manifest.json" || entry.endsWith(".test.mjs") || entry.endsWith(".type-test.mjs")) {
+    if (entry.startsWith(".") || entry === "manifest.json" || entry.endsWith(".test.mjs") || entry.endsWith(".type-test.mjs")) {
       continue;
     }
     const abs = path.join(dir, entry);
@@ -47,7 +48,7 @@ for (const rel of files) {
 }
 
 mkdirSync(outDir, { recursive: true });
-const manifestPath = path.join(rootDir, "packages", "reai-site-sdk", "sdk-manifest.json");
+const manifestPath = path.join(rootDir, "reai", "sdk", "manifest.json");
 const manifest = {
   package: SDK_PACKAGE,
   version: SDK_VERSION,
@@ -63,7 +64,7 @@ execFileSync("tar", [
   "-C",
   rootDir,
   ...files,
-  "packages/reai-site-sdk/sdk-manifest.json",
+  "reai/sdk/manifest.json",
 ]);
 
 const tarballSha = createHash("sha256").update(readFileSync(tarballPath)).digest("hex");

@@ -23,9 +23,9 @@
     "verbatimModuleSyntax": true
   },
   "include": [
-    "packages/reai-site-client/**/*.mjs",
-    "packages/reai-site-sdk/**/*.mjs",
-    "templates/*/worker.js",
+    "reai/client/**/*.mjs",
+    "reai/sdk/**/*.mjs",
+    "starter/src/worker.js",
     "demo/src/worker.mjs"
   ]
 }

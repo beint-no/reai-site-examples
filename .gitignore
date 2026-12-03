@@ -5,7 +5,7 @@ node_modules/
 *.log
 .tools/
 dist/
-templates/*/public/
+starter/public/assets/
 .local/
 demo/public/starter/
 .preview/

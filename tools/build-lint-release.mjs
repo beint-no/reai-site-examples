@@ -26,7 +26,7 @@ if (!/^\d+\.\d+\.\d+$/.test(version)) {
 }
 
 const rootDir = path.resolve(import.meta.dirname, "..");
-const lintDir = path.join(rootDir, "tools", "reai-site-lint");
+const lintDir = path.join(rootDir, "reai", "lint");
 const outDir = path.join(rootDir, "dist", "lint-release");
 mkdirSync(outDir, { recursive: true });
 
