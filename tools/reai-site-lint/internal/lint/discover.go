@@ -231,6 +231,36 @@ func DiscoverSingleRepo(dir string, policy FleetPolicy) (*HubContext, error) {
 	}, nil
 }
 
+// AddRenderedHTML adds offline snapshots of pages served by a Worker. Map filenames to
+// their deployed paths so the ordinary HTML rules can resolve references to static assets.
+func (repo *RepoContext) AddRenderedHTML(dir string) error {
+	root := "public"
+	if repo.Kind == "apps" {
+		root = "web/public"
+	}
+	return filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || filepath.Ext(file) != ".html" {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, file)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		repo.FrontendHTML = append(repo.FrontendHTML, SourceFile{
+			RelPath: filepath.ToSlash(filepath.Join(root, rel)),
+			Content: string(data),
+		})
+		return nil
+	})
+}
+
 func discoverRepo(hubRoot string, sub SubmoduleInfo) *RepoContext {
 	return discoverRepoAt(filepath.Join(hubRoot, filepath.FromSlash(sub.Path)), sub)
 }
@@ -259,6 +289,14 @@ func discoverRepoAt(abs string, sub SubmoduleInfo) *RepoContext {
 		if repo.Package.Name == "reai-site-examples" {
 			repo.Kind = "resource"
 			repo.IsCustomer = false
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(abs, "web", "package.json")); err == nil {
+		pkg := parsePackageJSON("web/package.json", data)
+		if pkg.Name == "reai-apps-web" {
+			repo.Kind = "apps"
+			repo.IsCustomer = false
+			repo.Package = pkg
 		}
 	}
 
@@ -297,8 +335,11 @@ func discoverRepoAt(abs string, sub SubmoduleInfo) *RepoContext {
 			return nil
 		}
 		if d.IsDir() {
+			if repo.Kind == "apps" && filepath.Dir(p) == abs && d.Name() != "web" {
+				return filepath.SkipDir
+			}
 			switch d.Name() {
-			case ".git", "node_modules", ".wrangler", "dist", "build", ".idea", "coverage":
+			case ".git", "node_modules", ".wrangler", ".lyn", "dist", "build", ".idea", "coverage":
 				return filepath.SkipDir
 			}
 			return nil
@@ -309,6 +350,10 @@ func discoverRepoAt(abs string, sub SubmoduleInfo) *RepoContext {
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
+		if repo.Kind == "apps" && strings.HasPrefix(rel, "web/layouts/") {
+			// Lyn templates contain source directives. Inspect the generated HTML in web/public.
+			return nil
+		}
 		base := d.Name()
 		ext := strings.ToLower(filepath.Ext(base))
 		lowerBase := strings.ToLower(base)
@@ -349,6 +394,9 @@ func discoverRepoAt(abs string, sub SubmoduleInfo) *RepoContext {
 						repo.FrontendCSS = append(repo.FrontendCSS, SourceFile{RelPath: rel, Content: string(data)})
 					}
 				case ".js", ".mjs":
+					if repo.Kind == "apps" && strings.HasPrefix(webPath, "/app/shared/vendor/") {
+						return nil
+					}
 					if data, err := os.ReadFile(p); err == nil {
 						repo.FrontendJS = append(repo.FrontendJS, SourceFile{RelPath: rel, Content: string(data)})
 					}
@@ -453,7 +501,7 @@ func isWorkerSourcePath(rel string) bool {
 	if strings.Contains(base, "worker") || strings.Contains(base, "routes") || strings.Contains(base, "market") || strings.Contains(base, "redirect") || strings.Contains(base, "checkout") || strings.Contains(base, "storefront") {
 		return true
 	}
-	if strings.HasPrefix(rel, "src/") || strings.HasPrefix(rel, "lib/") || strings.HasPrefix(rel, "packages/") || strings.HasPrefix(rel, "demo/src/") || strings.HasPrefix(rel, "starter/src/") {
+	if strings.HasPrefix(rel, "src/") || strings.HasPrefix(rel, "web/worker/") || strings.HasPrefix(rel, "lib/") || strings.HasPrefix(rel, "packages/") || strings.HasPrefix(rel, "demo/src/") || strings.HasPrefix(rel, "starter/src/") {
 		return true
 	}
 	return false

@@ -18,6 +18,7 @@ func main() {
 	var (
 		rootFlag    = flag.String("root", "", "Path to customer-sites root (auto-detected if omitted)")
 		dirFlag     = flag.String("dir", "", "Lint a single standalone site repository directory without requiring the hub")
+		htmlDirFlag = flag.String("rendered-html", "", "Directory of additional rendered HTML pages, relative to the deployed web root (with -dir)")
 		repoFlag    = flag.String("repo", "", "Filter to a single repository name (e.g. budmates)")
 		ruleFlag    = flag.String("rule", "", "Filter to rules matching prefix (e.g. ci/ or worker/hsts)")
 		liveFlag    = flag.Bool("live", false, "Also run live HTTP checks against deployed domains and workers.dev URLs")
@@ -51,7 +52,14 @@ func main() {
 	)
 	if *dirFlag != "" {
 		hub, err = lint.DiscoverSingleRepo(*dirFlag, lint.DefaultPolicy())
+		if err == nil && *htmlDirFlag != "" {
+			err = hub.Repos[0].AddRenderedHTML(*htmlDirFlag)
+		}
 	} else {
+		if *htmlDirFlag != "" {
+			fmt.Fprintln(os.Stderr, "reai-site-lint: -rendered-html requires -dir")
+			os.Exit(2)
+		}
 		root := *rootFlag
 		if root == "" {
 			cwd, wdErr := os.Getwd()

@@ -61,7 +61,7 @@ type HubContext struct {
 type SubmoduleInfo struct {
 	Path         string
 	URL          string
-	Kind         string // "site" or "resource"
+	Kind         string // "site" or "resource" from the hub
 	PinnedSHA    string
 	InGitmodules bool
 	InGitIndex   bool
@@ -175,12 +175,12 @@ func (r *RepoContext) HasSiteAPI() bool {
 	}
 	for _, w := range r.Wranglers {
 		for k := range w.Vars {
-			if strings.HasPrefix(k, "REAI_") {
+			if strings.HasPrefix(k, "REAI_") && (r.Kind != "apps" || strings.HasPrefix(k, "REAI_SITE_")) {
 				return true
 			}
 		}
 		for k := range w.PreviewVars {
-			if strings.HasPrefix(k, "REAI_") {
+			if strings.HasPrefix(k, "REAI_") && (r.Kind != "apps" || strings.HasPrefix(k, "REAI_SITE_")) {
 				return true
 			}
 		}
