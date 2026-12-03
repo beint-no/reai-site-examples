@@ -119,6 +119,25 @@ func collectLiveTargets(hub *HubContext) []liveTarget {
 			})
 			continue
 		}
+		if repo.Kind == "apps" {
+			for _, w := range activeMainWranglers(repo) {
+				domains := map[string]bool{}
+				for _, route := range w.Routes {
+					if route.CustomDomain {
+						domains[route.Pattern] = true
+					}
+				}
+				for _, route := range w.Routes {
+					domain := route.Pattern
+					if !route.CustomDomain || (strings.HasPrefix(domain, "www.") && domains[strings.TrimPrefix(domain, "www.")]) {
+						continue
+					}
+					targets = append(targets, liveTarget{
+						Repo: repo.Name, ApexDomain: domain, HasWWW: domains["www."+domain],
+					})
+				}
+			}
+		}
 		// Auto-discover any other Respiro preview Worker from wrangler.jsonc.
 		for _, w := range repo.Wranglers {
 			if w.ParseErr == nil && !w.IsLegacy && !w.IsAlias && !w.IsTemplate && w.Name != "" && (w.WorkersDev == nil || *w.WorkersDev) {

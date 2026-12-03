@@ -833,3 +833,19 @@ func TestAppsDiscoveryLintsRenderedHTMLAndWorkerModules(t *testing.T) {
 		}
 	}
 }
+
+func TestAppsLiveTargetsUseWranglerCustomDomain(t *testing.T) {
+	workersDev := false
+	hub := &HubContext{Repos: []*RepoContext{{
+		Name: "renamed-worktree",
+		Kind: "apps",
+		Wranglers: []WranglerConfig{{
+			Name: "apps-reai-no", Main: "worker.js", WorkersDev: &workersDev,
+			Routes: []WranglerRoute{{Pattern: "apps.reai.no", CustomDomain: true}},
+		}},
+	}}}
+	targets := collectLiveTargets(hub)
+	if len(targets) != 1 || targets[0].ApexDomain != "apps.reai.no" || targets[0].WorkersDev != "" {
+		t.Fatalf("unexpected Apps live targets: %+v", targets)
+	}
+}
