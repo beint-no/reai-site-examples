@@ -148,6 +148,10 @@ func structureRules() []Rule {
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
 				var out []Finding
 				for _, f := range repo.LicenseFiles {
+					if repo.Kind == "apps" && f == "LICENSE" {
+						// The public app source is distributed under this license.
+						continue
+					}
 					out = append(out, Finding{
 						Rule:     "structure/no-license-file",
 						Severity: SeverityError,

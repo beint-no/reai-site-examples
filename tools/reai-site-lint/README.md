@@ -25,6 +25,7 @@ go -C tools/reai-site-lint run . -root /path/to/customer-sites
 Flags:
 
 - `-dir <path>`: lint one standalone repository without requiring the hub
+- `-rendered-html <path>`: add offline Worker-rendered HTML snapshots when linting with `-dir`
 - `-root <path>`: path to `customer-sites` hub root (auto-detected when omitted)
 - `-repo <name>`: filter to a single repository in hub mode (e.g. `-repo budmates`)
 - `-rule <prefix>`: filter rules by prefix (e.g. `-rule html/`, `-rule worker/hsts`, `-rule live/`)
@@ -33,6 +34,11 @@ Flags:
 - `-fail-on-warn`: exit non-zero on warnings as well as errors
 - `-list-rules`: print all registered rules and exit
 - `-version`: print binary version and exit
+
+The linter recognizes ReAI Apps from `web/package.json`. It checks the Worker and the built
+`web/public` output, including browser assets, and checks repository-level configuration. The same
+registry runs in both projects. The public native application releases and license follow their own
+repository requirements, and Site API checks apply when the site uses the Site API.
 
 ## Developing and releasing
 

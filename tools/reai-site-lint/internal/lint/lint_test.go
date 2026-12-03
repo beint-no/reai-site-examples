@@ -772,3 +772,64 @@ func TestExtractLocalAssetURLs(t *testing.T) {
 		}
 	}
 }
+
+func TestAppsDiscoveryLintsRenderedHTMLAndWorkerModules(t *testing.T) {
+	dir := t.TempDir()
+	rendered := t.TempDir()
+	write := func(root, rel, body string) {
+		t.Helper()
+		target := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(dir, "web/package.json", `{"name":"reai-apps-web","private":true,"type":"module"}`)
+	write(dir, "web/wrangler.jsonc", `{"main":"worker.js","vars":{"REAI_ORIGIN":"https://app.reai.no"}}`)
+	write(dir, "web/worker.js", `import "./worker/apps/test/index.js";`)
+	write(dir, "web/worker/apps/test/index.js", `export const load = () => fetch("https://app.reai.no/api/me");`)
+	write(dir, "web/layouts/base.html", `<link rel="canonical" href="{{ .Permalink }}">`)
+	write(dir, "web/public/app/shared/vendor/example.min.js", `document.body.innerHTML = "vendor";`)
+	write(dir, "web/public/app/shared/app.js", `document.body.innerHTML = "first-party";`)
+	write(dir, "web/public/style.css", `body { transition: all 1s }`)
+	write(dir, "LICENSE", "MIT")
+	write(dir, ".github/workflows/web.yml", "on: pull_request\n")
+	write(rendered, "app/example/index.html", `<img src="/missing.svg" alt="" width="10" height="10">`)
+
+	hub, err := DiscoverSingleRepo(dir, DefaultPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := hub.Repos[0]
+	if repo.IsCustomer || repo.HasSiteAPI() || len(repo.WorkerSources) != 2 {
+		t.Fatalf("unexpected app discovery: customer=%v site API=%v worker sources=%v", repo.IsCustomer, repo.HasSiteAPI(), repo.WorkerSources)
+	}
+	if err := repo.AddRenderedHTML(rendered); err != nil {
+		t.Fatal(err)
+	}
+	findings := Run(hub, Options{})
+	var seen = map[string]string{}
+	for _, finding := range findings {
+		switch finding.Rule {
+		case "html/canonical-https", "structure/no-license-file", "ci/manual-only", "structure/site-client-path":
+			t.Errorf("incorrect storefront check applied: %+v", finding)
+		case "worker/public-api-client-boundary", "html/local-asset-exists", "js/no-innerhtml", "css/no-transition-all":
+			if seen[finding.Rule] != "" {
+				t.Errorf("duplicate finding: %+v", finding)
+			}
+			seen[finding.Rule] = finding.File
+		}
+	}
+	for rule, file := range map[string]string{
+		"worker/public-api-client-boundary": "web/worker/apps/test/index.js",
+		"html/local-asset-exists":           "web/public/app/example/index.html",
+		"js/no-innerhtml":                   "web/public/app/shared/app.js",
+		"css/no-transition-all":             "web/public/style.css",
+	} {
+		if seen[rule] != file {
+			t.Errorf("%s should flag %s, got %q", rule, file, seen[rule])
+		}
+	}
+}
