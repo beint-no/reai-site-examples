@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import test from "node:test";
 
 import {
+  REAI_ENV_BINDINGS,
   ReaiPublicApiClient,
   ReaiPublicApiError,
   SDK_PACKAGE,
@@ -12,6 +13,8 @@ import {
   buildSitemapXml,
   createIsolatedSiteCache,
   createPublicApiClientFromEnv,
+  createReaiClients,
+  createSiteApiClientFromEnv,
   createStaticSiteWorker,
   createStorefrontAnalytics,
   deriveCacheScope,
@@ -25,6 +28,7 @@ import {
   isCheckoutEnabled,
   isSameOriginRequest,
   jsonResponse,
+  resolveReaiApiBaseUrl,
   verifyTurnstileToken,
   verifyWebhookHmac,
   withAssetHeaders,
@@ -437,4 +441,55 @@ test("finalizeResponse preserves custom headers while enforcing HSTS, baseline s
     "noindex, nofollow",
     "always overrides X-Robots-Tag on *.workers.dev",
   );
+});
+
+test("createReaiClients wires Site API and opt-in Public API from canonical env bindings with safe fallback keys", async () => {
+  assert.deepEqual(REAI_ENV_BINDINGS, {
+    apiBaseUrl: "REAI_API_BASE_URL",
+    siteCredential: "REAI_SITE_CREDENTIAL",
+    publicApiToken: "REAI_API_TOKEN",
+    tenantId: "REAI_TENANT_ID",
+  });
+  assert.equal(resolveReaiApiBaseUrl({ REAI_API_BASE_URL: "https://app.reai.no/" }), "https://app.reai.no");
+  assert.throws(() => resolveReaiApiBaseUrl({ REAI_API_BASE_URL: "http://example.com" }), /https:\/\//);
+
+  // Storefront-only Worker (no Public API token)
+  const storefrontOnly = createReaiClients({
+    REAI_API_BASE_URL: "https://app.reai.no",
+    REAI_SITE_CREDENTIAL: "reai_site_demo",
+  });
+  assert.equal(storefrontOnly.hasSiteApi, true);
+  assert.equal(storefrontOnly.hasPublicApi, false);
+  assert.equal(storefrontOnly.publicApi, null);
+  assert.ok(storefrontOnly.site);
+
+  // Optional factory returns null cleanly
+  assert.equal(createPublicApiClientFromEnv({}, { optional: true }), null);
+  assert.equal(createSiteApiClientFromEnv({}, { optional: true }), null);
+
+  // Dual-API Worker with fallback legacy secret key bridge
+  /** @type {string[]} */
+  const seenAuth = [];
+  const dual = createReaiClients(
+    {
+      REAI_API_BASE_URL: "https://app.reai.no",
+      REAI_SITE_CREDENTIAL: "reai_site_demo",
+      SWAY_BILLING_READ: "legacy-public-token",
+    },
+    {
+      fallbackPublicApiTokenKeys: ["SWAY_BILLING_READ"],
+      fetch: async (_url, init = {}) => {
+        seenAuth.push(new Headers(init.headers).get("Authorization") || "");
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    },
+  );
+  assert.equal(dual.hasSiteApi, true);
+  assert.equal(dual.hasPublicApi, true);
+  assert.ok(dual.publicApi);
+  await dual.publicApi.get("/api/invoices");
+  assert.deepEqual(seenAuth, ["Bearer legacy-public-token"]);
 });

@@ -11,9 +11,12 @@ var (
 	waitUntilRefreshRe = regexp.MustCompile(`waitUntil\(\s*refreshStorefront\([^)]*\)\s*\)`)
 	internalPricingRe  = regexp.MustCompile(`(?i)internal commercial context:|setup quote`)
 	staleWranglerDocRe  = regexp.MustCompile(`wrangler@4\.(\d+)\.(\d+)`)
-	sharedCacheHostRe   = regexp.MustCompile(`reai-(?:starter|demo)-cache\.invalid`)
+	sharedCacheHostRe     = regexp.MustCompile(`reai-(?:starter|demo)-cache\.invalid`)
 	directSiteAPIFetch    = regexp.MustCompile(`fetch\s*\([^)]*/site/v1/`)
+	directPublicAPIFetch  = regexp.MustCompile(`fetch\s*\([^)]*(?:app\.reai\.no/api/|["']/api/["']\s*\+)`)
 	leakedSecretTokenRe   = regexp.MustCompile(`reai_site_[A-Za-z0-9_-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----`)
+	browserSecretRefRe    = regexp.MustCompile(`\b(?:REAI_API_TOKEN|REAI_SITE_CREDENTIAL|REAI_SITE_TOKEN)\b|https://app\.reai\.no/api/`)
+	cachedPublicAPIRe     = regexp.MustCompile(`(?i)caches\.default\.put\s*\([^)]*(?:/api/|invoice|subscription|customer)`)
 	errorStackLeakRe      = regexp.MustCompile(`\b(?:error|err)\.stack\b`)
 	nodeOnlyFSImportRe    = regexp.MustCompile(`from\s+["'](?:node:)?(?:fs|child_process)["']`)
 	cachedAvailabilityRe  = regexp.MustCompile(`(?i)caches\.default\.put\s*\([^)]*availabilit`)
@@ -166,28 +169,44 @@ func workerRules() []Rule {
 				if len(repo.WorkerSources) == 0 {
 					return nil
 				}
-				code := repo.AllWorkerCodeLower()
 				required := []string{
 					"content-security-policy",
 					"x-content-type-options",
 					"referrer-policy",
 					"permissions-policy",
 				}
-				var missing []string
-				for _, h := range required {
-					if !strings.Contains(code, h) {
-						missing = append(missing, h)
+				check := func(code, file string) *Finding {
+					var missing []string
+					for _, h := range required {
+						if !strings.Contains(code, h) {
+							missing = append(missing, h)
+						}
 					}
-				}
-				if len(missing) > 0 {
-					return []Finding{{
+					if len(missing) == 0 {
+						return nil
+					}
+					return &Finding{
 						Rule:     "worker/security-headers",
 						Severity: SeverityError,
 						Repo:     repo.Name,
+						File:     file,
 						Message:  fmt.Sprintf("missing security headers in Worker code: %s", strings.Join(missing, ", ")),
-					}}
+					}
 				}
-				return nil
+				active := activeMainWranglers(repo)
+				if len(active) == 0 {
+					if f := check(repo.AllWorkerCodeLower(), ""); f != nil {
+						return []Finding{*f}
+					}
+					return nil
+				}
+				var out []Finding
+				for _, w := range active {
+					if f := check(repo.ActiveWorkerCodeLower(w), w.Main); f != nil {
+						out = append(out, *f)
+					}
+				}
+				return out
 			},
 		},
 		{
@@ -363,6 +382,134 @@ func workerRules() []Rule {
 							File:     src.RelPath,
 							Message:  "calls fetch() directly against /site/v1/; route all Site API calls through ReaiSiteClient",
 						})
+					}
+				}
+				return out
+			},
+		},
+		{
+			ID:          "worker/public-api-client-boundary",
+			Severity:    SeverityError,
+			Description: "ReAI Public API (/api/*) calls in Worker code must go through ReaiPublicApiClient rather than raw fetch()",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				var out []Finding
+				for _, src := range repo.WorkerSources {
+					if strings.HasSuffix(src.RelPath, "public-api-client.mjs") || strings.HasSuffix(src.RelPath, ".test.mjs") || strings.HasSuffix(src.RelPath, ".test.js") || strings.HasPrefix(src.RelPath, "demo/content/") {
+						continue
+					}
+					if !strings.Contains(src.Content, "/api/") {
+						continue
+					}
+					if loc := directPublicAPIFetch.FindStringIndex(src.Content); loc != nil {
+						out = append(out, Finding{
+							Rule:     "worker/public-api-client-boundary",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     src.RelPath,
+							Line:     lineNumberAt(src.Content, loc[0]),
+							Message:  "calls fetch() directly against ReAI Public API (/api/); route through ReaiPublicApiClient / createPublicApiClientFromEnv from @reai/site-sdk",
+							Hint:     "ReaiPublicApiClient enforces redirect: 'manual', origin locking, AbortSignal.timeout, and safe retries",
+						})
+					}
+				}
+				return out
+			},
+		},
+		{
+			ID:          "public-api/no-browser-token-leak",
+			Severity:    SeverityError,
+			Description: "Prohibit ReAI API credentials or direct app.reai.no/api/ calls in public browser JS or HTML",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				var out []Finding
+				check := func(files []SourceFile) {
+					for _, f := range files {
+						if !strings.Contains(f.Content, "REAI_") && !strings.Contains(f.Content, "app.reai.no/api/") {
+							continue
+						}
+						if loc := browserSecretRefRe.FindStringIndex(f.Content); loc != nil {
+							out = append(out, Finding{
+								Rule:     "public-api/no-browser-token-leak",
+								Severity: SeverityError,
+								Repo:     repo.Name,
+								File:     f.RelPath,
+								Line:     lineNumberAt(f.Content, loc[0]),
+								Message:  fmt.Sprintf("browser asset references %q; keep ReAI API credentials and /api/* calls strictly inside the Cloudflare Worker", f.Content[loc[0]:loc[1]]),
+							})
+						}
+					}
+				}
+				check(repo.FrontendJS)
+				check(repo.FrontendHTML)
+				return out
+			},
+		},
+		{
+			ID:          "public-api/no-edge-cache",
+			Severity:    SeverityError,
+			Description: "Never cache private ReAI Public API (/api/*) responses in Cloudflare caches.default",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				var out []Finding
+				for _, src := range repo.WorkerSources {
+					if !containsFoldASCII(src.Content, "caches.default.put") {
+						continue
+					}
+					if loc := cachedPublicAPIRe.FindStringIndex(src.Content); loc != nil {
+						out = append(out, Finding{
+							Rule:     "public-api/no-edge-cache",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     src.RelPath,
+							Line:     lineNumberAt(src.Content, loc[0]),
+							Message:  "writes ReAI Public API (/api/*) data into shared caches.default",
+							Hint:     "keep private merchant/member Public API reads uncached in caches.default (use Cache-Control: private, no-store)",
+						})
+					}
+				}
+				return out
+			},
+		},
+		{
+			ID:          "worker/standard-reai-env-vars",
+			Severity:    SeverityWarn,
+			Description: "Prefer canonical ReAI Worker binding names (REAI_API_BASE_URL, REAI_SITE_CREDENTIAL, REAI_API_TOKEN)",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				var out []Finding
+				seen := map[string]bool{}
+				add := func(file, legacy, canonical string) {
+					key := file + "|" + legacy
+					if seen[key] {
+						return
+					}
+					seen[key] = true
+					out = append(out, Finding{
+						Rule:     "worker/standard-reai-env-vars",
+						Severity: SeverityWarn,
+						Repo:     repo.Name,
+						File:     file,
+						Message:  fmt.Sprintf("uses legacy binding name %s (prefer canonical %s)", legacy, canonical),
+						Hint:     "align with StorefrontWorkerBindings / @reai/site-sdk REAI_ENV_BINDINGS when rotating secrets or migrating Workers",
+					})
+				}
+				for _, w := range repo.Wranglers {
+					if w.ParseErr != nil || w.IsTemplate {
+						continue
+					}
+					if _, ok := w.Vars["REAI_BASE_URL"]; ok {
+						add(w.RelPath, "REAI_BASE_URL", "REAI_API_BASE_URL")
+					}
+					if _, ok := w.PreviewVars["REAI_BASE_URL"]; ok {
+						add(w.RelPath, "REAI_BASE_URL", "REAI_API_BASE_URL")
+					}
+				}
+				for _, src := range repo.WorkerSources {
+					if strings.HasSuffix(src.RelPath, ".test.js") || strings.HasSuffix(src.RelPath, ".test.mjs") || strings.HasSuffix(src.RelPath, "worker-clients.mjs") {
+						continue
+					}
+					if strings.Contains(src.Content, "env.REAI_BASE_URL") {
+						add(src.RelPath, "REAI_BASE_URL", "REAI_API_BASE_URL")
+					}
+					if strings.Contains(src.Content, "env.REAI_SITE_TOKEN") {
+						add(src.RelPath, "REAI_SITE_TOKEN", "REAI_SITE_CREDENTIAL")
 					}
 				}
 				return out
