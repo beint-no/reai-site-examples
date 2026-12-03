@@ -10,11 +10,30 @@ if (root) {
   const renderOptions = (payload) => {
     const options = payload.options || [];
     if (!options.length) {
-      delivery.innerHTML = `<p>${message("No physical delivery option is configured for this cart.", "Denne handlekurven har ingen fysisk leveringsmåte konfigurert.")}</p>`;
+      const empty = document.createElement("p");
+      empty.textContent = message("No physical delivery option is configured for this cart.", "Denne handlekurven har ingen fysisk leveringsmåte konfigurert.");
+      delivery.replaceChildren(empty);
       return;
     }
-    delivery.innerHTML = options.map((option) => `<label class="merchant-option"><input type="radio" name="optionToken" value="${option.token}"><span><b>${option.name}</b><small>${option.description} · ${option.gross} NOK</small></span></label>`).join("");
-    delivery.querySelectorAll("input").forEach((input) => input.addEventListener("change", () => loadPickup(input.value)));
+    delivery.replaceChildren(
+      ...options.map((option) => {
+        const label = document.createElement("label");
+        label.className = "merchant-option";
+        const input = document.createElement("input");
+        input.type = "radio";
+        input.name = "optionToken";
+        input.value = String(option.token ?? "");
+        input.addEventListener("change", () => loadPickup(input.value));
+        const copy = document.createElement("span");
+        const title = document.createElement("b");
+        title.textContent = String(option.name ?? "");
+        const details = document.createElement("small");
+        details.textContent = `${option.description ?? ""} · ${option.gross ?? ""} NOK`;
+        copy.append(title, details);
+        label.append(input, copy);
+        return label;
+      }),
+    );
   };
   const loadPickup = async (optionToken) => {
     try {

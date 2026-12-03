@@ -339,8 +339,8 @@ func assetRules() []Rule {
 		},
 		{
 			ID:          "assets/prefer-woff2-fonts",
-			Severity:    SeverityWarn,
-			Description: "Prefer .woff2 over legacy webfont formats (.ttf, .otf, .eot, .woff) under public/",
+			Severity:    SeverityError,
+			Description: "Prohibit legacy webfont formats (.ttf, .otf, .eot, .woff) under public/; use .woff2",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
 				var out []Finding
 				for _, a := range repo.PublicAssets {
@@ -348,7 +348,7 @@ func assetRules() []Rule {
 					case ".ttf", ".otf", ".eot", ".woff":
 						out = append(out, Finding{
 							Rule:     "assets/prefer-woff2-fonts",
-							Severity: SeverityWarn,
+							Severity: SeverityError,
 							Repo:     repo.Name,
 							File:     a.RelPath,
 							Message:  fmt.Sprintf("uses legacy webfont format %q", a.Ext),
@@ -410,24 +410,43 @@ func assetRules() []Rule {
 		},
 		{
 			ID:          "assets/no-duplicate-files",
-			Severity:    SeverityWarn,
-			Description: "Detect byte-identical duplicate image assets under public/ (same SHA-256) to keep bundles lean",
+			Severity:    SeverityError,
+			Description: "Prohibit byte-identical duplicate image assets under public/ (same SHA-256) to keep bundles lean",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
 				if repo.AbsPath == "" || len(repo.PublicAssets) < 2 {
 					return nil
 				}
-				// Fast pre-filter by exact byte size so unique assets require zero file reads.
-				bySize := make(map[int64][]PublicAsset, len(repo.PublicAssets))
+				// Fast pre-filter by (publicRoot, exact byte size) so unique assets require zero file reads
+				// and independent Workers/templates in a monorepo do not false-positive against each other.
+				type sizeKey struct {
+					root string
+					size int64
+				}
+				publicRootOf := func(rel string) string {
+					if idx := strings.Index(rel, "/public/"); idx >= 0 {
+						return rel[:idx+len("/public")]
+					}
+					if strings.HasPrefix(rel, "public/") {
+						return "public"
+					}
+					return ""
+				}
+				bySize := make(map[sizeKey][]PublicAsset, len(repo.PublicAssets))
 				for _, a := range repo.PublicAssets {
 					switch a.Ext {
 					case ".avif", ".webp", ".png", ".jpg", ".jpeg", ".svg":
 						if a.Size > 0 {
-							bySize[a.Size] = append(bySize[a.Size], a)
+							k := sizeKey{root: publicRootOf(a.RelPath), size: a.Size}
+							bySize[k] = append(bySize[k], a)
 						}
 					}
 				}
-				byHash := map[string][]string{}
-				for _, group := range bySize {
+				type hashKey struct {
+					root string
+					hash string
+				}
+				byHash := map[hashKey][]string{}
+				for k, group := range bySize {
 					if len(group) < 2 {
 						continue
 					}
@@ -438,7 +457,8 @@ func assetRules() []Rule {
 						}
 						sum := sha256.Sum256(data)
 						h := hex.EncodeToString(sum[:8])
-						byHash[h] = append(byHash[h], a.RelPath)
+						hk := hashKey{root: k.root, hash: h}
+						byHash[hk] = append(byHash[hk], a.RelPath)
 					}
 				}
 				if len(byHash) == 0 {
@@ -456,7 +476,7 @@ func assetRules() []Rule {
 				for _, g := range groups {
 					out = append(out, Finding{
 						Rule:     "assets/no-duplicate-files",
-						Severity: SeverityWarn,
+						Severity: SeverityError,
 						Repo:     repo.Name,
 						File:     g[1],
 						Message:  fmt.Sprintf("byte-identical duplicate of %s (%d copies)", g[0], len(g)),

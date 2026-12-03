@@ -44,6 +44,7 @@ func scanJSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findin
 		reportedLegacyXHR      bool
 		reportedDocumentDomain bool
 		reportedTsIgnore       bool
+		reportedInnerHTML      bool
 
 		atLineStart = true
 		prevNonWS   byte
@@ -510,6 +511,21 @@ func scanJSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findin
 							}
 						}
 					}
+				}
+			case 'i', 'o':
+				if !isToolScript && dotBefore && !reportedInnerHTML &&
+					(ident == "innerHTML" || ident == "outerHTML" || ident == "insertAdjacentHTML") &&
+					ruleEnabled("js/no-innerhtml", rulePrefix) {
+					reportedInnerHTML = true
+					out = append(out, Finding{
+						Rule:     "js/no-innerhtml",
+						Severity: SeverityWarn,
+						Repo:     repo.Name,
+						File:     f.RelPath,
+						Line:     lineAt(start),
+						Message:  fmt.Sprintf("uses legacy DOM HTML sink .%s", ident),
+						Hint:     "use <template>.content.cloneNode(true), document.createElement() / el() from @reai/site-sdk, textContent, and replaceChildren() instead",
+					})
 				}
 			case '_':
 				if dotBefore && ident == "__proto__" && !reportedProtoOrWith && ruleEnabled("js/no-proto-or-with", rulePrefix) {

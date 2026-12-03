@@ -86,8 +86,8 @@ func frontendRules() []Rule {
 		},
 		{
 			ID:          "css/no-float-layout",
-			Severity:    SeverityWarn,
-			Description: "Avoid float: left/right for layout; prefer CSS Grid or Flexbox",
+			Severity:    SeverityError,
+			Description: "Prohibit legacy float: left/right for layout; use CSS Grid or Flexbox",
 		},
 
 		// HTML rules (evaluated by runHTMLBatch)
@@ -158,8 +158,8 @@ func frontendRules() []Rule {
 		},
 		{
 			ID:          "html/meta-description",
-			Severity:    SeverityWarn,
-			Description: "Every full HTML page (excluding 404 pages) should declare a non-empty <meta name=\"description\"> for SEO",
+			Severity:    SeverityError,
+			Description: "Every full HTML page (excluding 404 pages) must declare a non-empty <meta name=\"description\"> for SEO",
 		},
 		{
 			ID:          "html/no-duplicate-id",
@@ -277,6 +277,11 @@ func frontendRules() []Rule {
 			ID:          "js/no-ts-ignore",
 			Severity:    SeverityError,
 			Description: "Prohibit @ts-ignore / @ts-nocheck suppressions; fix JSDoc types explicitly",
+		},
+		{
+			ID:          "js/no-innerhtml",
+			Severity:    SeverityWarn,
+			Description: "Disallow innerHTML / outerHTML / insertAdjacentHTML in browser JS; use <template>, createElement() / el(), textContent, and replaceChildren()",
 		},
 	}
 }
