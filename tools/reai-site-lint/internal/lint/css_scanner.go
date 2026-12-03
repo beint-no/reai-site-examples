@@ -577,7 +577,7 @@ func scanCSSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findi
 					reportedFloatLayout = true
 					out = append(out, Finding{
 						Rule:     "css/no-float-layout",
-						Severity: SeverityWarn,
+						Severity: SeverityError,
 						Repo:     repo.Name,
 						File:     f.RelPath,
 						Line:     lineAt(start),

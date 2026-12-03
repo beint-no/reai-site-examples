@@ -952,7 +952,7 @@ func scanHTMLFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Find
 			if !hasSuffixFoldASCII(f.RelPath, "/404.html") && !equalFoldASCII(f.RelPath, "404.html") {
 				out = append(out, Finding{
 					Rule:     "html/meta-description",
-					Severity: SeverityWarn,
+					Severity: SeverityError,
 					Repo:     repo.Name,
 					File:     f.RelPath,
 					Line:     1,

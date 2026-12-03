@@ -666,6 +666,37 @@ func TestFleetConventionLintRules(t *testing.T) {
 			t.Fatalf("expected rule %s to fire; got findings: %+v", want, findings)
 		}
 	}
+	for _, f := range findings {
+		if f.Rule == "assets/no-duplicate-files" && f.Severity != SeverityError {
+			t.Fatalf("expected assets/no-duplicate-files to be SeverityError, got %s", f.Severity)
+		}
+	}
+}
+
+func TestJSNoInnerHTMLRule(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("AGENTS.md", "# Demo\n")
+	write("public/bad.js", `const el = document.querySelector("#x"); el.innerHTML = "<p>hi</p>";`)
+	write("public/good.js", `// never use .innerHTML here\nconst msg = "avoid .outerHTML";\nconst p = document.createElement("p"); p.textContent = msg;`)
+
+	hub, err := DiscoverSingleRepo(dir, DefaultPolicy())
+	if err != nil {
+		t.Fatalf("DiscoverSingleRepo: %v", err)
+	}
+	findings := Run(hub, Options{RulePrefix: "js/no-innerhtml"})
+	if len(findings) != 1 || findings[0].File != "public/bad.js" || findings[0].Severity != SeverityWarn {
+		t.Fatalf("expected single warn finding in public/bad.js, got: %+v", findings)
+	}
 }
 
 func TestExtractLocalAssetURLs(t *testing.T) {

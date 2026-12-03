@@ -189,21 +189,41 @@
     document.querySelectorAll("[data-scenario-count]").forEach((element) => {
       element.textContent = String(cart.reduce((n, x) => n + x.quantity, 0));
     });
-    document.querySelector("[data-scenario-lines]").innerHTML = cart.length
-      ? cart
-          .map(
-            (x, i) =>
-              `<article class="drawer-line"><div><b>${supply ? "Field pack 25L" : "Essential crewneck"}</b><small>${escape(x.color)} / ${escape(x.size)} · ${x.quantity} ${text("stk.", "items")}</small><button data-scenario-remove="${i}">${text("Fjern", "Remove")}</button></div><strong>${new Intl.NumberFormat(nb ? "nb-NO" : "en", { style: "currency", currency: "NOK", maximumFractionDigits: 0 }).format(price * x.quantity)}</strong></article>`,
-          )
-          .join("")
-      : text("Testkurven er tom.", "The scenario cart is empty.");
-    document.querySelectorAll("[data-scenario-remove]").forEach((button) =>
-      button.addEventListener("click", () => {
-        cart.splice(Number(button.dataset.scenarioRemove), 1);
-        save();
-        document.querySelector("[data-scenario-validation]").textContent = "";
-      }),
-    );
+    const linesEl = document.querySelector("[data-scenario-lines]");
+    if (cart.length) {
+      const formatter = new Intl.NumberFormat(nb ? "nb-NO" : "en", {
+        style: "currency",
+        currency: "NOK",
+        maximumFractionDigits: 0,
+      });
+      linesEl.replaceChildren(
+        ...cart.map((x, i) => {
+          const article = document.createElement("article");
+          article.className = "drawer-line";
+          const info = document.createElement("div");
+          const title = document.createElement("b");
+          title.textContent = supply ? "Field pack 25L" : "Essential crewneck";
+          const meta = document.createElement("small");
+          meta.textContent = `${x.color} / ${x.size} · ${x.quantity} ${text("stk.", "items")}`;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.scenarioRemove = String(i);
+          btn.textContent = text("Fjern", "Remove");
+          btn.addEventListener("click", () => {
+            cart.splice(i, 1);
+            save();
+            document.querySelector("[data-scenario-validation]").textContent = "";
+          });
+          info.append(title, meta, btn);
+          const strong = document.createElement("strong");
+          strong.textContent = formatter.format(price * x.quantity);
+          article.append(info, strong);
+          return article;
+        }),
+      );
+    } else {
+      linesEl.textContent = text("Testkurven er tom.", "The scenario cart is empty.");
+    }
     document.querySelector("[data-scenario-total]").textContent =
       new Intl.NumberFormat(nb ? "nb-NO" : "en", {
         style: "currency",

@@ -438,26 +438,28 @@ async function refreshDrawer() {
     if (version !== drawerRequest) return;
     let total = 0;
     let totalKnown = true;
-    target.innerHTML = cart
-      .map((line) => {
-        const product = catalog.products.find((p) =>
-          p.variants.some((v) => v.id === line.variantId),
-        );
-        const variant = product?.variants.find((v) => v.id === line.variantId);
-        if (variant) total += Number(variant.price) * line.quantity;
-        else totalKnown = false;
-        return `<article class="drawer-line"><div><b>${esc(product?.title || (nb ? "Utilgjengelig produkt" : "Unavailable product"))}</b><small>${esc(variant?.options?.map((o) => o.value).join(" / ") || "")}</small><div data-drawer-quantity="${esc(line.variantId)}"></div><button data-drawer-remove="${esc(line.variantId)}">${nb ? "Fjern" : "Remove"}</button></div><span>${variant ? esc(format(Number(variant.price) * line.quantity, catalog.currency)) : ""}</span></article>`;
-      })
-      .join("");
-    if (totalBox)
-      totalBox.textContent = totalKnown ? format(total, catalog.currency) : "—";
-    addUndo(target);
-    target.querySelectorAll("[data-drawer-quantity]").forEach((box) => {
-      const line = cart.find((x) => x.variantId === box.dataset.drawerQuantity);
+    const rows = cart.map((line) => {
       const product = catalog.products.find((p) =>
         p.variants.some((v) => v.id === line.variantId),
       );
-      box.append(
+      const variant = product?.variants.find((v) => v.id === line.variantId);
+      if (variant) total += Number(variant.price) * line.quantity;
+      else totalKnown = false;
+      const title =
+        product?.title ||
+        (nb ? "Utilgjengelig produkt" : "Unavailable product");
+
+      const article = document.createElement("article");
+      article.className = "drawer-line";
+
+      const info = document.createElement("div");
+      const name = document.createElement("b");
+      name.textContent = title;
+      const opts = document.createElement("small");
+      opts.textContent = variant?.options?.map((o) => o.value).join(" / ") || "";
+      const qtyBox = document.createElement("div");
+      qtyBox.dataset.drawerQuantity = line.variantId;
+      qtyBox.append(
         quantityControl(
           line.quantity,
           product?.title || "",
@@ -473,20 +475,27 @@ async function refreshDrawer() {
           nb,
         ),
       );
-    });
-    target.querySelectorAll("[data-drawer-remove]").forEach((button) => {
-      button.dataset.cartFocus = button.dataset.drawerRemove + ":remove";
-      button.addEventListener("click", () => {
-        const line = cart.find(
-          (x) => x.variantId === button.dataset.drawerRemove,
-        );
-        if (line)
-          removeLine(
-            line,
-            button.closest("article").querySelector("b").textContent,
-          );
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.dataset.drawerRemove = line.variantId;
+      removeBtn.dataset.cartFocus = line.variantId + ":remove";
+      removeBtn.textContent = nb ? "Fjern" : "Remove";
+      removeBtn.addEventListener("click", () => {
+        removeLine(line, title);
       });
+      info.append(name, opts, qtyBox, removeBtn);
+
+      const priceSpan = document.createElement("span");
+      priceSpan.textContent = variant
+        ? format(Number(variant.price) * line.quantity, catalog.currency)
+        : "";
+      article.append(info, priceSpan);
+      return article;
     });
+    target.replaceChildren(...rows);
+    if (totalBox)
+      totalBox.textContent = totalKnown ? format(total, catalog.currency) : "—";
+    addUndo(target);
     restoreCartFocus(target, focus);
   } catch {
     target.textContent = nb
