@@ -14,6 +14,7 @@ var (
 	sharedCacheHostRe     = regexp.MustCompile(`reai-(?:starter|demo)-cache\.invalid`)
 	directSiteAPIFetch    = regexp.MustCompile(`fetch\s*\([^)]*/site/v1/`)
 	directPublicAPIFetch  = regexp.MustCompile(`fetch\s*\([^)]*(?:app\.reai\.no/api/|["']/api/["']\s*\+)`)
+	externalHTTPSFetchRe  = regexp.MustCompile(`\bfetch\s*\(\s*["'` + "`" + `]https://`)
 	leakedSecretTokenRe   = regexp.MustCompile(`reai_site_[A-Za-z0-9_-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----`)
 	browserSecretRefRe    = regexp.MustCompile(`\b(?:REAI_API_TOKEN|REAI_SITE_CREDENTIAL|REAI_SITE_TOKEN)\b|https://app\.reai\.no/api/`)
 	cachedPublicAPIRe     = regexp.MustCompile(`(?i)caches\.default\.put\s*\([^)]*(?:/api/|invoice|subscription|customer)`)
@@ -469,47 +470,36 @@ func workerRules() []Rule {
 			},
 		},
 		{
-			ID:          "worker/standard-reai-env-vars",
-			Severity:    SeverityWarn,
-			Description: "Prefer canonical ReAI Worker binding names (REAI_API_BASE_URL, REAI_SITE_CREDENTIAL, REAI_API_TOKEN)",
+			ID:          "worker/external-fetch-timeout",
+			Severity:    SeverityError,
+			Description: "Outbound fetch(\"https://...\") calls in Worker runtime code must attach an AbortSignal.timeout / signal",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
 				var out []Finding
-				seen := map[string]bool{}
-				add := func(file, legacy, canonical string) {
-					key := file + "|" + legacy
-					if seen[key] {
-						return
-					}
-					seen[key] = true
-					out = append(out, Finding{
-						Rule:     "worker/standard-reai-env-vars",
-						Severity: SeverityWarn,
-						Repo:     repo.Name,
-						File:     file,
-						Message:  fmt.Sprintf("uses legacy binding name %s (prefer canonical %s)", legacy, canonical),
-						Hint:     "align with StorefrontWorkerBindings / @reai/site-sdk REAI_ENV_BINDINGS when rotating secrets or migrating Workers",
-					})
-				}
-				for _, w := range repo.Wranglers {
-					if w.ParseErr != nil || w.IsTemplate {
-						continue
-					}
-					if _, ok := w.Vars["REAI_BASE_URL"]; ok {
-						add(w.RelPath, "REAI_BASE_URL", "REAI_API_BASE_URL")
-					}
-					if _, ok := w.PreviewVars["REAI_BASE_URL"]; ok {
-						add(w.RelPath, "REAI_BASE_URL", "REAI_API_BASE_URL")
-					}
-				}
 				for _, src := range repo.WorkerSources {
-					if strings.HasSuffix(src.RelPath, ".test.js") || strings.HasSuffix(src.RelPath, ".test.mjs") || strings.HasSuffix(src.RelPath, "worker-clients.mjs") {
+					if strings.Contains(src.RelPath, "/github/") || strings.Contains(src.RelPath, "/tools/") || strings.HasPrefix(src.RelPath, "demo/content/") || strings.HasSuffix(src.RelPath, ".test.js") || strings.HasSuffix(src.RelPath, ".test.mjs") {
 						continue
 					}
-					if strings.Contains(src.Content, "env.REAI_BASE_URL") {
-						add(src.RelPath, "REAI_BASE_URL", "REAI_API_BASE_URL")
+					if !strings.Contains(src.Content, "fetch(") || !strings.Contains(src.Content, "https://") {
+						continue
 					}
-					if strings.Contains(src.Content, "env.REAI_SITE_TOKEN") {
-						add(src.RelPath, "REAI_SITE_TOKEN", "REAI_SITE_CREDENTIAL")
+					for _, loc := range externalHTTPSFetchRe.FindAllStringIndex(src.Content, -1) {
+						end := loc[0] + 320
+						if end > len(src.Content) {
+							end = len(src.Content)
+						}
+						window := strings.ToLower(src.Content[loc[0]:end])
+						if !strings.Contains(window, "signal") && !strings.Contains(window, "timeout") {
+							out = append(out, Finding{
+								Rule:     "worker/external-fetch-timeout",
+								Severity: SeverityError,
+								Repo:     repo.Name,
+								File:     src.RelPath,
+								Line:     lineNumberAt(src.Content, loc[0]),
+								Message:  "outbound fetch(\"https://...\") has no AbortSignal.timeout / signal",
+								Hint:     "pass signal: AbortSignal.timeout(8_000) so a slow upstream cannot stall the Worker",
+							})
+							break
+						}
 					}
 				}
 				return out

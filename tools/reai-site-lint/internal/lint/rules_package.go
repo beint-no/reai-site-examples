@@ -185,5 +185,78 @@ func packageRules() []Rule {
 				}}
 			},
 		},
+		{
+			ID:          "pkg/private-and-esm",
+			Severity:    SeverityError,
+			Description: "Site repositories must declare \"private\": true and \"type\": \"module\" in package.json",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				if repo.AbsPath == "" || repo.Package == nil || repo.Package.ParseErr != nil {
+					return nil
+				}
+				var out []Finding
+				if !repo.Package.Private {
+					out = append(out, Finding{
+						Rule:     "pkg/private-and-esm",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     repo.Package.RelPath,
+						Message:  `package.json is missing "private": true`,
+					})
+				}
+				if repo.Package.Type != "module" {
+					out = append(out, Finding{
+						Rule:     "pkg/private-and-esm",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     repo.Package.RelPath,
+						Message:  `package.json is missing "type": "module"`,
+						Hint:     `set "type": "module" so all site scripts and Workers run as standard ESM`,
+					})
+				}
+				return out
+			},
+		},
+		{
+			ID:          "pkg/lint-script",
+			Severity:    SeverityError,
+			Description: "Every site repository must ship tools/lint.mjs, declare a \"lint\" script, and invoke lint inside \"check\"",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				if repo.AbsPath == "" || repo.Package == nil || repo.Package.ParseErr != nil {
+					return nil
+				}
+				var out []Finding
+				if !repo.HasLintRunner {
+					out = append(out, Finding{
+						Rule:     "pkg/lint-script",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     "tools/lint.mjs",
+						Message:  "missing tools/lint.mjs runner",
+						Hint:     "copy tools/lint.mjs from beint-no/reai-site-examples",
+					})
+				}
+				lintScript := strings.TrimSpace(repo.Package.Scripts["lint"])
+				if lintScript == "" {
+					out = append(out, Finding{
+						Rule:     "pkg/lint-script",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     repo.Package.RelPath,
+						Message:  `package.json scripts is missing "lint": "node tools/lint.mjs"`,
+					})
+				}
+				checkScript := strings.TrimSpace(repo.Package.Scripts["check"])
+				if checkScript == "" || !strings.Contains(checkScript, "lint") {
+					out = append(out, Finding{
+						Rule:     "pkg/lint-script",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     repo.Package.RelPath,
+						Message:  `package.json "check" script must invoke lint (e.g. "npm run lint && ...")`,
+					})
+				}
+				return out
+			},
+		},
 	}
 }

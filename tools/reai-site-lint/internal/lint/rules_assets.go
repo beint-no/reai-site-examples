@@ -1,8 +1,13 @@
 package lint
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -400,6 +405,64 @@ func assetRules() []Rule {
 				}
 				checkFiles(repo.FrontendHTML)
 				checkFiles(repo.WorkerSources)
+				return out
+			},
+		},
+		{
+			ID:          "assets/no-duplicate-files",
+			Severity:    SeverityWarn,
+			Description: "Detect byte-identical duplicate image assets under public/ (same SHA-256) to keep bundles lean",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				if repo.AbsPath == "" || len(repo.PublicAssets) < 2 {
+					return nil
+				}
+				// Fast pre-filter by exact byte size so unique assets require zero file reads.
+				bySize := make(map[int64][]PublicAsset, len(repo.PublicAssets))
+				for _, a := range repo.PublicAssets {
+					switch a.Ext {
+					case ".avif", ".webp", ".png", ".jpg", ".jpeg", ".svg":
+						if a.Size > 0 {
+							bySize[a.Size] = append(bySize[a.Size], a)
+						}
+					}
+				}
+				byHash := map[string][]string{}
+				for _, group := range bySize {
+					if len(group) < 2 {
+						continue
+					}
+					for _, a := range group {
+						data, err := os.ReadFile(filepath.Join(repo.AbsPath, filepath.FromSlash(a.RelPath)))
+						if err != nil {
+							continue
+						}
+						sum := sha256.Sum256(data)
+						h := hex.EncodeToString(sum[:8])
+						byHash[h] = append(byHash[h], a.RelPath)
+					}
+				}
+				if len(byHash) == 0 {
+					return nil
+				}
+				var groups [][]string
+				for _, paths := range byHash {
+					if len(paths) > 1 {
+						sort.Strings(paths)
+						groups = append(groups, paths)
+					}
+				}
+				sort.Slice(groups, func(i, j int) bool { return groups[i][0] < groups[j][0] })
+				var out []Finding
+				for _, g := range groups {
+					out = append(out, Finding{
+						Rule:     "assets/no-duplicate-files",
+						Severity: SeverityWarn,
+						Repo:     repo.Name,
+						File:     g[1],
+						Message:  fmt.Sprintf("byte-identical duplicate of %s (%d copies)", g[0], len(g)),
+						Hint:     "reference a single shared asset path and delete duplicate copies",
+					})
+				}
 				return out
 			},
 		},
