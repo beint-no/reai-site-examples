@@ -1,99 +1,47 @@
 # How ReAI Sites work
 
-A **Site** is a tenant-owned website identity. A tenant is the business account
-that owns the underlying catalog and operational data. One tenant can have
-several Sites: separate brands, countries, shops or a non-commerce website.
-A Site does not require commerce. Enabling commerce adds market, publication,
-collection and checkout configuration around that identity.
+A **Site** is a tenant-owned website identity. Commerce is optional—enabling it adds markets, product publications, collections, and checkout around that Site.
 
-## Static websites and Site API websites
+## Static websites vs. Site API websites
 
-Repository organization and hosting are separate from the website's data source.
-Both kinds of website can live in independent private repositories and run on
-Cloudflare Workers with Static Assets.
-
-| Website kind | Content/data source | How changes reach visitors |
+| Kind | Content / data owner | How updates go live |
 | --- | --- | --- |
-| Static website | Approved HTML, copy, images and configuration in its repository | Edit, review, build if needed and deploy the website |
-| Site API website | Repository owns design and editorial copy; ReAI owns the published business data it delivers | Deploy design/copy changes; manage catalog/publication/pricing in ReAI |
+| Static website | HTML, copy, and assets in Git | Edit and deploy the Worker |
+| Site API website | Git owns design & editorial copy; ReAI owns catalog, prices, availability, and checkout | Deploy design changes; manage products/prices in ReAI without redeploying |
 
-A static brochure, restaurant or brand website needs no ReAI delivery credential
-unless it actually calls the Site API. Links to an external ordering service do
-not make it a ReAI storefront. Keep any manually approved menu or price content
-clearly distinguished from live commerce data.
+## Three decoupled layers
 
-A Site API website reads `/site/v1/**` through its server/Worker using a scoped
-credential. For commerce, ReAI supplies published products, collections, prices,
-images, availability and hosted checkout. Never maintain a second live catalog
-in the website repository. Editorial pages may still be static. Site API usage
-also does not imply that checkout is enabled or the website is approved to launch.
+1. **ReAI Site configuration**: identity, markets, publications, collections, and allowed checkout return domains.
+2. **Website repository**: HTML/CSS/JS, Worker integration, and authored editorial content.
+3. **Hosting**: Cloudflare Worker + Static Assets (or any HTTPS server).
 
-Static-looking HTML or assets do not prove that a site is independent of ReAI:
-a generator can read API data at build time, or a Worker can fetch/cache it at
-request time. Each client repository must document its actual data flow, content
-ownership, refresh/deployment process and enabled services.
+Creating a repo does not publish products; updating prices or collections in ReAI updates the storefront without redeploying the site.
 
-The single demo in this repository demonstrates a Site API storefront. Its explicit
-local fictional fixtures are for offline exploration, not a live static catalog
-or an upstream error fallback. Customer-specific snapshot previews are separate
-approved artifacts and must document their source, refresh process and limits.
+## API surfaces & trust boundaries
 
-## Three separate things
-
-1. **ReAI Site configuration** identifies the website and controls which public
-   data it can deliver, its markets and its accepted domains.
-2. **Website source** lives in a Git repository: layout, CSS, browser behavior,
-   authored content and server-side integration.
-3. **Hosting** runs that source. The demo uses a Cloudflare Worker and Static
-   Assets. ReAI supplies business data and hosted checkout; it does not require
-   the storefront layout to live inside the ReAI application.
-
-Creating a repository does not publish a product. Deploying a Worker does not
-change the tenant's accounting data. Changing a product's publication or market
-price can update a storefront without a website deployment.
-
-## Delivery and management
-
-| Surface | Authentication | Responsibility |
+| Surface | Auth | Purpose |
 | --- | --- | --- |
-| `/api/sites/**` | Authorized tenant session or tenant public API authentication | Create/configure Sites, markets, publications, collections and Site credentials |
-| `/site/v1/**` | Site-scoped bearer credential kept on the server | Deliver public Site identity, published catalog, availability and checkout creation |
-| Storefront routes | Shopper browser; no ReAI secret | Render pages, maintain cart and ask its Worker to start hosted checkout |
+| `/site/v1/**` | Server-side `REAI_SITE_CREDENTIAL` | Public Site identity, catalog, collections, availability, checkout, newsletter, analytics |
+| `/api/**` | Server-side `REAI_API_TOKEN` (scoped) | Tenant management & custom backend features (subscriptions, invoices, bookings, customers) |
+| Browser | None (no ReAI secrets) | Renders pages, stores cart selection, calls same-origin Worker routes |
 
-A delivery token is not a tenant management token. It cannot be used to edit the
-business catalog or to inspect other tenants. Public delivery contains opaque
-UUIDs and public merchandising information; it omits internal numeric tenant
-identifiers, costs, margins, warehouse quantities and VAT codes.
-
-## Typical flow
+Delivery responses use opaque public UUIDs and never expose internal IDs, costs, margins, or warehouse quantities.
 
 ```mermaid
 sequenceDiagram
-  participant Merchant
-  participant ReAI
-  participant Worker
   participant Shopper
-  Merchant->>ReAI: Configure Site, market, publication and credential
-  Merchant->>Worker: Deploy private website and set Worker secret
-  Shopper->>Worker: Open homepage / product / collection
-  Worker->>ReAI: Read published Site storefront with bearer credential
-  ReAI-->>Worker: Public catalog projection
-  Worker-->>Shopper: HTML and browser assets
-  Shopper->>Worker: Cart variant UUIDs and quantities
-  Worker->>ReAI: Create checkout session
+  participant Worker
+  participant ReAI
+  Shopper->>Worker: GET /products/item
+  Worker->>ReAI: GET /site/v1/commerce/storefront (Bearer REAI_SITE_CREDENTIAL)
+  ReAI-->>Worker: Public catalog projection (ETag)
+  Worker-->>Shopper: HTML + assets
+  Shopper->>Worker: POST /checkout/start (variant UUIDs + quantities)
+  Worker->>ReAI: POST /site/v1/commerce/checkout-sessions
   ReAI-->>Worker: Hosted checkout URL
-  Worker-->>Shopper: Navigate to hosted checkout
-  Shopper->>ReAI: Supply delivery and payment details
+  Worker-->>Shopper: Redirect to ReAI hosted checkout
 ```
 
-The `onlineStoreEnabled` tenant module gates Site management and Site credential
-authentication. Disabling that module retains Site data. Previously accepted
-payment outcomes still need to settle; disabling a website is not an order or
-accounting history deletion.
+Disabling a tenant's `onlineStoreEnabled` module blocks Site delivery while retaining Site data and allowing in-flight payments to settle.
 
-A disabled Site is different from an unpublished product. Check Site and tenant
-module status when the whole delivery surface is unavailable; check per-Site
-publication and market configuration when only a product is missing.
-
-Canonical contracts: [delivery explorer](https://app.reai.no/openapi/site/ui)
-and [management explorer](https://app.reai.no/openapi/public/ui).
+Canonical contracts: [Site delivery API](https://app.reai.no/openapi/site/ui) · [Public management API](https://app.reai.no/openapi/public/ui)

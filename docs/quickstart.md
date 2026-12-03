@@ -1,53 +1,31 @@
-# Run the demo or export a client starter
+# Quickstart
 
-## Explore locally
+## Explore offline
 
 ```sh
 npm ci
 npm run demo
 ```
 
-Open the printed loopback URL. This explicit offline preview uses the fictional
-seed definitions and rejects checkout. It exercises design, routes, variants,
-collections, cart and public API exploration without an account or token.
+Opens a local preview backed by fictional seed fixtures with checkout disabled—no ReAI account or token required.
 
-## Connect the Worker
+## Connect a live Site
 
-Choose one authorized demo tenant/Site. Follow [management](management.md) to
-configure a market, publish the demo products and collections, and issue a scoped
-credential. Use the live management OpenAPI for request fields. Keep operator
-credentials and internal IDs outside this public source tree.
-
-Create ignored .dev.vars at the repository root:
+1. Configure a Site, market, published products, and a scoped Site credential in ReAI (see [Site management](management.md)).
+2. Create an ignored `.dev.vars` at the repository root:
 
 ```text
-REAI_SITE_CREDENTIAL=<Site-scoped delivery token>
+REAI_SITE_CREDENTIAL=<site-delivery-token>
 ```
 
-Run npm run dev. wrangler.jsonc selects the backend, market and explicit checkout
-mode. The Worker discovers allowed locales from Site metadata. Configure Norwegian
-and English in ReAI to demonstrate translated product/collection data.
+3. Run `npm run dev`.
 
-## Enable checkout deliberately
+Register the Worker's active/preview domain on the Site before testing hosted checkout returns, and verify the tenant's actual payment mode before enabling `DEMO_CHECKOUT_ENABLED=true`.
 
-Verify the actual payment environment and merchant readiness first. A test
-company or preview credential does not automatically use Adyen TEST. Use
-DEMO_CHECKOUT_ENABLED=true only with a verified DEMO_PAYMENT_MODE=test or live.
-The public UI must accurately disclose that mode. Do not run real payment tests
-or promise a redeemable gift card without an implemented service.
-
-Register active/preview domains in the Site to permit checkout return URLs.
-The Worker sends only public variant IDs and quantities; ReAI validates the final
-amount and returns its hosted checkout URL. [Checkout details](checkout.md).
-
-## Export a private starter
+## Export a standalone storefront
 
 ```sh
-npm run export -- storefront /absolute/path/to/new-private-repo
+npm run export -- storefront /absolute/path/to/new-repo
 ```
 
-The exporter refuses an existing destination and includes required code/assets,
-with no hub dependency or offline fixtures. Create the private client repository,
-fill in its AGENTS.md business brief and deployment identity, generate/commit its
-lockfile, run its checks and configure its own Site credential. This operation
-does not create a tenant, deploy a Worker or grant access.
+Exports a clean, self-contained repository (no demo catalog or fixtures) into a new directory. Run `npm install`, configure merchant copy and Worker name, set `REAI_SITE_CREDENTIAL`, and run `npm run check`.
