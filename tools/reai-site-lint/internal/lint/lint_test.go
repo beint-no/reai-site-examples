@@ -510,3 +510,83 @@ func TestStaleLicenseAndGHPagesRules(t *testing.T) {
 		t.Fatalf("expected 1 pkg/no-license-field finding, got %d (%+v)", got, findings)
 	}
 }
+
+func TestActiveWorkerEntrypointPreventsUnusedWorkerMasking(t *testing.T) {
+	wdev := true
+	hub := &HubContext{
+		Root:   "/tmp/hub",
+		Policy: DefaultPolicy(),
+		Repos: []*RepoContext{
+			{
+				Name:        "dual-worker-site",
+				Path:        "sites/dual-worker-site",
+				Kind:        "site",
+				IsCustomer:  true,
+				Initialized: true,
+				Wranglers: []WranglerConfig{
+					{
+						RelPath:    "wrangler.jsonc",
+						Name:       "dual-worker-site",
+						Main:       "src/studio.js",
+						WorkersDev: &wdev,
+					},
+				},
+				WorkerSources: []SourceFile{
+					{
+						RelPath: "src/studio.js",
+						Content: `import { helper } from "./studio-helper.js"; export default { fetch() { return new Response(helper()); } };`,
+					},
+					{
+						RelPath: "src/studio-helper.js",
+						Content: `export const helper = () => "ok";`,
+					},
+					{
+						RelPath: "src/worker.js",
+						Content: `// Unused leftover worker with headers that must NOT mask src/studio.js
+export default { fetch(req) { const h = new Headers({"Strict-Transport-Security":"max-age=31536000","X-Robots-Tag":"noindex, nofollow"}); if (new URL(req.url).hostname.endsWith(".workers.dev")) return new Response("ok", {headers:h}); } };`,
+					},
+				},
+			},
+		},
+	}
+	hub.Repos[0].Finalize()
+
+	findings := Run(hub, Options{RulePrefix: "worker/"})
+	got := map[string]bool{}
+	for _, f := range findings {
+		got[f.Rule] = true
+	}
+	if !got["worker/hsts"] {
+		t.Fatalf("expected worker/hsts to flag src/studio.js despite unused src/worker.js; got %+v", findings)
+	}
+	if !got["worker/workers-dev-noindex"] {
+		t.Fatalf("expected worker/workers-dev-noindex to flag src/studio.js despite unused src/worker.js; got %+v", findings)
+	}
+}
+
+func TestExtractLocalAssetURLs(t *testing.T) {
+	html := `
+		<link rel="stylesheet" href="styles.css">
+		<script type="module" src="/assets/store.js?v=123"></script>
+		<img src="/assets/hero.avif" srcset="/assets/a-320.avif 320w, /assets/a-640.avif 640w">
+		<img src="https://cdn.other.example/photo.avif">
+		<a href="/products/shoe">Shoe</a>
+		<use href="#check"></use>
+	`
+	got := extractLocalAssetURLs("https://example.no/", html)
+	want := []string{
+		"https://example.no/styles.css",
+		"https://example.no/assets/store.js?v=123",
+		"https://example.no/assets/hero.avif",
+		"https://example.no/assets/a-320.avif",
+		"https://example.no/assets/a-640.avif",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("extractLocalAssetURLs got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("extractLocalAssetURLs[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}

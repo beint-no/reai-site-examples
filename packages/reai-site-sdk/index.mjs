@@ -13,6 +13,7 @@ export {
   DEFAULT_PERMISSIONS_POLICY,
   DEFAULT_REFERRER_POLICY,
   applySecurityHeaders,
+  finalizeResponse,
   handleCanonicalRedirect,
   handleWorkersDevRobots,
 } from "./worker-security.mjs";

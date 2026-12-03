@@ -1,6 +1,10 @@
 package lint
 
-import "strings"
+import (
+	"path"
+	"regexp"
+	"strings"
+)
 
 // Severity distinguishes hard policy/correctness failures from advisory best-practice findings.
 type Severity string
@@ -223,6 +227,55 @@ func (r *RepoContext) AllWorkerCodeLower() string {
 		return r.cachedWorkerCodeLower
 	}
 	return strings.ToLower(r.AllWorkerCode())
+}
+
+var relativeJSImportRe = regexp.MustCompile(`(?m)(?:from|import)\s*\(?\s*["'](\.[^"']+)["']`)
+
+// ActiveWorkerCodeLower returns lowercased JS/MJS code reachable from w.Main via relative imports.
+// Falls back to AllWorkerCodeLower if w.Main is empty or not present in WorkerSources.
+func (r *RepoContext) ActiveWorkerCodeLower(w WranglerConfig) string {
+	if w.Main == "" || len(r.WorkerSources) == 0 {
+		return r.AllWorkerCodeLower()
+	}
+	byPath := make(map[string]SourceFile, len(r.WorkerSources))
+	for _, s := range r.WorkerSources {
+		byPath[path.Clean(strings.ReplaceAll(s.RelPath, "\\", "/"))] = s
+	}
+	baseDir := path.Dir(strings.ReplaceAll(w.RelPath, "\\", "/"))
+	entry := path.Clean(path.Join(baseDir, strings.ReplaceAll(w.Main, "\\", "/")))
+	if _, ok := byPath[entry]; !ok {
+		return r.AllWorkerCodeLower()
+	}
+
+	visited := map[string]bool{entry: true}
+	queue := []string{entry}
+	var b strings.Builder
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		sf := byPath[cur]
+		b.WriteString("\n// FILE: ")
+		b.WriteString(sf.RelPath)
+		b.WriteString("\n")
+		b.WriteString(sf.Content)
+
+		dir := path.Dir(cur)
+		for _, m := range relativeJSImportRe.FindAllStringSubmatch(sf.Content, -1) {
+			if len(m) < 2 {
+				continue
+			}
+			target := path.Clean(path.Join(dir, m[1]))
+			candidates := []string{target, target + ".js", target + ".mjs", target + "/index.mjs", target + "/index.js"}
+			for _, cand := range candidates {
+				if _, ok := byPath[cand]; ok && !visited[cand] {
+					visited[cand] = true
+					queue = append(queue, cand)
+					break
+				}
+			}
+		}
+	}
+	return strings.ToLower(b.String())
 }
 
 // Rule defines a single pluggable lint check.
