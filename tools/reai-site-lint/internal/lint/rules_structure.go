@@ -193,7 +193,8 @@ func structureRules() []Rule {
 						Severity: SeverityError,
 						Repo:     repo.Name,
 						File:     ".gitignore",
-						Message:  "missing .gitignore (must ignore .dev.vars, .wrangler, and node_modules)",
+						Message:  "missing .gitignore",
+						Hint:     "create .gitignore containing `.dev.vars`, `.wrangler/`, and `node_modules/` so local secrets and build artifacts are never committed",
 					}}
 				}
 				var missing []string

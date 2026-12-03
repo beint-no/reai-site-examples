@@ -30,7 +30,7 @@ func isSocialOrFavicon(relPath string) bool {
 	if idx := strings.LastIndexByte(base, '/'); idx >= 0 {
 		base = base[idx+1:]
 	}
-	if hasPrefixFoldASCII(base, "favicon") ||
+	if containsFoldASCII(base, "favicon") ||
 		hasPrefixFoldASCII(base, "apple-touch-icon") ||
 		hasPrefixFoldASCII(base, "mask-icon") ||
 		hasPrefixFoldASCII(base, "mstile") ||
@@ -266,18 +266,27 @@ func assetRules() []Rule {
 		},
 		{
 			ID:          "assets/prefer-avif",
-			Severity:    SeverityWarn,
-			Description: "Prefer AVIF over JPEG, PNG, and WebP for web raster images under public/ (excluding favicons, OG cards, and AVIF-backed masters)",
+			Severity:    SeverityError,
+			Description: "Require AVIF over JPEG, PNG, and WebP for web raster images under public/ (excluding favicons, OG cards, SVG-backed email/brand logos, and AVIF-backed masters)",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
 				if len(repo.PublicAssets) == 0 {
 					return nil
 				}
 				directAvif, renditionMasters := buildAvifMasterSet(repo.PublicAssets)
+				svgWebPaths := map[string]bool{}
+				for _, files := range repo.PublicFiles {
+					for wp := range files {
+						if strings.HasSuffix(strings.ToLower(wp), ".svg") {
+							svgWebPaths[wp[:len(wp)-4]] = true
+						}
+					}
+				}
 				var nonAvif []string
 				for _, a := range repo.PublicAssets {
 					switch a.Ext {
 					case ".jpg", ".jpeg", ".png", ".webp":
-						if isSocialOrFavicon(a.RelPath) || hasAvifSiblingFast(a, directAvif, renditionMasters) {
+						webStem := a.WebPath[:len(a.WebPath)-len(a.Ext)]
+						if isSocialOrFavicon(a.RelPath) || hasAvifSiblingFast(a, directAvif, renditionMasters) || (a.Ext == ".png" && svgWebPaths[webStem]) {
 							continue
 						}
 						nonAvif = append(nonAvif, a.RelPath)
@@ -292,10 +301,10 @@ func assetRules() []Rule {
 				}
 				return []Finding{{
 					Rule:     "assets/prefer-avif",
-					Severity: SeverityWarn,
+					Severity: SeverityError,
 					Repo:     repo.Name,
 					Message:  fmt.Sprintf("%d non-AVIF raster image(s) under public/ (e.g. %s)", len(nonAvif), strings.Join(examples, ", ")),
-					Hint:     "convert photographic/raster web images to .avif (30-50% smaller than WebP/JPEG with baseline browser support; keep PNG/JPEG only for favicons and og:image cards)",
+					Hint:     "convert web raster images to .avif (e.g. `magick in.webp tmp.png && avifenc -q 62 -s 6 tmp.png out.avif`), update HTML/CSS/JS references, and delete legacy .jpg/.png/.webp files (keep PNG/JPEG only for favicons, og:image cards, or email-* assets)",
 				}}
 			},
 		},

@@ -207,13 +207,13 @@ func checkHomepageAssets(client *http.Client, baseURL, html string, t liveTarget
 			defer func() { <-sem }()
 			resp, err := client.Get(assetURL)
 			if err != nil {
-				add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: assetURL, Message: fmt.Sprintf("homepage asset request failed: %v", err)})
+				add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: assetURL, Message: fmt.Sprintf("homepage asset request failed: %v", err), Hint: "verify the Worker is deployed and reachable on this hostname"})
 				return
 			}
 			n, _ := io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 			resp.Body.Close()
 			if resp.StatusCode != http.StatusOK || n == 0 {
-				add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: assetURL, Message: fmt.Sprintf("homepage asset returned HTTP %d (%d bytes)", resp.StatusCode, n)})
+				add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: assetURL, Message: fmt.Sprintf("homepage asset returned HTTP %d (%d bytes)", resp.StatusCode, n), Hint: "verify the asset exists in public/ with exact matching case and redeploy the Worker"})
 			}
 		}()
 	}
@@ -224,22 +224,22 @@ func checkApex(client *http.Client, t liveTarget, add func(Finding)) {
 	pageURL := "https://" + t.ApexDomain + "/"
 	resp, err := client.Get(pageURL)
 	if err != nil {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("request failed: %v", err)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("request failed: %v", err), Hint: "check DNS, Cloudflare Worker routes, and TLS certificate for this domain"})
 		return
 	}
 	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
 	resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("expected HTTP 200, got %d", resp.StatusCode)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("expected HTTP 200, got %d", resp.StatusCode), Hint: "inspect Cloudflare Worker logs and ensure `/` returns HTTP 200"})
 		return
 	}
 	hsts := resp.Header.Get("Strict-Transport-Security")
 	if !strings.Contains(strings.ToLower(hsts), "max-age=") {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: "missing Strict-Transport-Security header"})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: "missing Strict-Transport-Security header", Hint: "wrap Worker responses with `finalizeResponse(response, request)` from `@reai/site-sdk` and redeploy"})
 	}
 	if !strings.EqualFold(resp.Header.Get("X-Content-Type-Options"), "nosniff") {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: "missing X-Content-Type-Options: nosniff header"})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: "missing X-Content-Type-Options: nosniff header", Hint: "wrap Worker responses with `finalizeResponse(response, request)` from `@reai/site-sdk` and redeploy"})
 	}
 	checkHomepageAssets(client, pageURL, string(bodyBytes), t, add)
 }
@@ -248,20 +248,20 @@ func checkWWW(client *http.Client, t liveTarget, add func(Finding)) {
 	wwwURL := "https://www." + t.ApexDomain + "/"
 	resp, err := client.Get(wwwURL)
 	if err != nil {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: wwwURL, Message: fmt.Sprintf("www request failed: %v", err)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: wwwURL, Message: fmt.Sprintf("www request failed: %v", err), Hint: "verify DNS and Cloudflare Worker route for www.<domain>"})
 		return
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 
 	if resp.StatusCode != http.StatusMovedPermanently && resp.StatusCode != http.StatusPermanentRedirect {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: wwwURL, Message: fmt.Sprintf("expected 301/308 www redirect, got %d", resp.StatusCode)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: wwwURL, Message: fmt.Sprintf("expected 301/308 www redirect, got %d", resp.StatusCode), Hint: "call `handleCanonicalRedirect(request, { canonicalHost })` from `@reai/site-sdk` to redirect www -> apex with 301/308"})
 		return
 	}
 	loc := resp.Header.Get("Location")
 	expectedPrefix := "https://" + t.ApexDomain
 	if !strings.HasPrefix(loc, expectedPrefix) {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: wwwURL, Message: fmt.Sprintf("www redirect location %q does not target %s", loc, expectedPrefix)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: wwwURL, Message: fmt.Sprintf("www redirect location %q does not target %s", loc, expectedPrefix), Hint: fmt.Sprintf("update canonical redirect target to %s", expectedPrefix)})
 	}
 }
 
@@ -269,25 +269,25 @@ func checkWorkersDev(client *http.Client, t liveTarget, checkAssets bool, add fu
 	pageURL := "https://" + t.WorkersDev + "/"
 	resp, err := client.Get(pageURL)
 	if err != nil {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("workers.dev request failed: %v", err)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("workers.dev request failed: %v", err), Hint: "verify the Worker is deployed with `workers_dev: true`"})
 		return
 	}
 	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
 	resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("workers.dev expected HTTP 200, got %d", resp.StatusCode)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("workers.dev expected HTTP 200, got %d", resp.StatusCode), Hint: "inspect Cloudflare Worker logs and ensure the preview Worker serves HTTP 200"})
 	}
 	xrt := strings.ToLower(resp.Header.Get("X-Robots-Tag"))
 	if !strings.Contains(xrt, "noindex") {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("workers.dev response missing X-Robots-Tag noindex (got %q)", resp.Header.Get("X-Robots-Tag"))})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("workers.dev response missing X-Robots-Tag noindex (got %q)", resp.Header.Get("X-Robots-Tag")), Hint: "use `finalizeResponse(response, request)` from `@reai/site-sdk` so *.workers.dev sets `X-Robots-Tag: noindex, nofollow`"})
 	}
 	hsts := resp.Header.Get("Strict-Transport-Security")
 	if !strings.Contains(strings.ToLower(hsts), "max-age=") {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: "workers.dev response missing Strict-Transport-Security header"})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: "workers.dev response missing Strict-Transport-Security header", Hint: "use `finalizeResponse(response, request)` from `@reai/site-sdk` and redeploy"})
 	}
 	if !strings.EqualFold(resp.Header.Get("X-Content-Type-Options"), "nosniff") {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: "workers.dev response missing X-Content-Type-Options: nosniff header"})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: "workers.dev response missing X-Content-Type-Options: nosniff header", Hint: "use `finalizeResponse(response, request)` from `@reai/site-sdk` and redeploy"})
 	}
 	if checkAssets && resp.StatusCode == http.StatusOK {
 		checkHomepageAssets(client, pageURL, string(bodyBytes), t, add)
@@ -296,13 +296,13 @@ func checkWorkersDev(client *http.Client, t liveTarget, checkAssets bool, add fu
 	robotsURL := "https://" + t.WorkersDev + "/robots.txt"
 	rResp, err := client.Get(robotsURL)
 	if err != nil {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityWarn, Repo: t.Repo, File: robotsURL, Message: fmt.Sprintf("robots.txt check failed: %v", err)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityWarn, Repo: t.Repo, File: robotsURL, Message: fmt.Sprintf("robots.txt check failed: %v", err), Hint: "serve `/robots.txt` on *.workers.dev using `handleWorkersDevRobots(request)` from `@reai/site-sdk`"})
 		return
 	}
 	rBodyBytes, _ := io.ReadAll(io.LimitReader(rResp.Body, 4096))
 	rResp.Body.Close()
 	bodyLower := strings.ToLower(string(rBodyBytes))
 	if !strings.Contains(bodyLower, "disallow: /") {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityWarn, Repo: t.Repo, File: robotsURL, Message: "workers.dev /robots.txt does not contain Disallow: /"})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityWarn, Repo: t.Repo, File: robotsURL, Message: "workers.dev /robots.txt does not contain Disallow: /", Hint: "call `handleWorkersDevRobots(request)` from `@reai/site-sdk` at the top of `fetch()`"})
 	}
 }

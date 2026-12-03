@@ -51,6 +51,7 @@ func workerRules() []Rule {
 							Severity: SeverityError,
 							Repo:     repo.Name,
 							Message:  "Worker source never sets Strict-Transport-Security header",
+							Hint:     "wrap Worker responses with `finalizeResponse(response, request)` or `applySecurityHeaders(headers, { url })` from `@reai/site-sdk`",
 						}}
 					}
 					return nil
@@ -65,6 +66,7 @@ func workerRules() []Rule {
 							Repo:     repo.Name,
 							File:     w.Main,
 							Message:  fmt.Sprintf("Worker entrypoint %s (%s) never sets Strict-Transport-Security header", w.Main, w.RelPath),
+							Hint:     "wrap responses from this entrypoint with `finalizeResponse(response, request)` or `createStaticSiteWorker()` from `@reai/site-sdk`",
 						})
 					}
 				}
@@ -115,6 +117,7 @@ func workerRules() []Rule {
 							Repo:     repo.Name,
 							File:     file,
 							Message:  "Worker has workers_dev enabled but does not guard *.workers.dev with X-Robots-Tag: noindex",
+							Hint:     "use `finalizeResponse(response, request)` and `handleWorkersDevRobots(request)` from `@reai/site-sdk` so preview hosts are never indexed",
 						})
 					}
 				}
@@ -157,6 +160,7 @@ func workerRules() []Rule {
 						Severity: SeverityError,
 						Repo:     repo.Name,
 						Message:  fmt.Sprintf("binds both apex and www for %s without a www->apex redirect in Worker code", strings.Join(dualDomains, ", ")),
+						Hint:     "call `handleCanonicalRedirect(request, { canonicalHost: \"<apex-domain>\" })` from `@reai/site-sdk` at the top of `fetch()`",
 					}}
 				}
 				return nil
@@ -192,6 +196,7 @@ func workerRules() []Rule {
 						Repo:     repo.Name,
 						File:     file,
 						Message:  fmt.Sprintf("missing security headers in Worker code: %s", strings.Join(missing, ", ")),
+						Hint:     "wrap Worker responses with `finalizeResponse(response, request)` or `applySecurityHeaders(headers, { url })` from `@reai/site-sdk`",
 					}
 				}
 				active := activeMainWranglers(repo)
@@ -249,6 +254,7 @@ func workerRules() []Rule {
 							Repo:     repo.Name,
 							File:     src.RelPath,
 							Message:  "executionContext.waitUntil(refreshStorefront(...)) is missing a .catch() handler",
+							Hint:     "attach `.catch((err) => console.error(\"background refresh failed\", err))` or use `createIsolatedSiteCache` from `@reai/site-sdk`",
 						})
 					}
 				}
@@ -286,6 +292,7 @@ func workerRules() []Rule {
 						Repo:     repo.Name,
 						File:     cfgFile,
 						Message:  "CHECKOUT_ENABLED is configured in wrangler.jsonc but never enforced in Worker code",
+						Hint:     "guard checkout routes with `isCheckoutEnabled(env)` from `@reai/site-sdk` and return 403 when disabled",
 					}}
 				}
 				return nil
@@ -305,6 +312,7 @@ func workerRules() []Rule {
 							Repo:     repo.Name,
 							File:     src.RelPath,
 							Message:  "Site API client does not configure a default AbortSignal.timeout",
+							Hint:     "regenerate packages/reai-site-client/client.mjs from beint-no/reai-site-examples (`npm run generate:site-api`) so upstream fetches use AbortSignal.timeout()",
 						})
 					}
 				}
@@ -313,8 +321,8 @@ func workerRules() []Rule {
 		},
 		{
 			ID:          "worker/no-empty-catch",
-			Severity:    SeverityWarn,
-			Description: "Avoid empty catch {} blocks in Worker code that silently swallow production errors",
+			Severity:    SeverityError,
+			Description: "Prohibit empty catch {} blocks in Worker code that silently swallow production errors",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
 				var out []Finding
 				for _, src := range repo.WorkerSources {
@@ -324,10 +332,11 @@ func workerRules() []Rule {
 					if emptyCatchRe.MatchString(src.Content) {
 						out = append(out, Finding{
 							Rule:     "worker/no-empty-catch",
-							Severity: SeverityWarn,
+							Severity: SeverityError,
 							Repo:     repo.Name,
 							File:     src.RelPath,
-							Message:  "contains empty catch {} block; log errors or handle explicitly",
+							Message:  "contains empty catch {} block",
+							Hint:     "log unexpected failures with `console.error(...)` or add a concise comment inside catch explaining why fallback is safe",
 						})
 					}
 				}
@@ -352,6 +361,7 @@ func workerRules() []Rule {
 								Repo:     repo.Name,
 								File:     f.RelPath,
 								Message:  "contains hardcoded ReAI site credential or private key material",
+								Hint:     "rotate the exposed credential immediately, remove it from git, and bind it via `npx wrangler secret put REAI_SITE_CREDENTIAL` (or .dev.vars locally)",
 							})
 						}
 					}
@@ -381,7 +391,8 @@ func workerRules() []Rule {
 							Severity: SeverityError,
 							Repo:     repo.Name,
 							File:     src.RelPath,
-							Message:  "calls fetch() directly against /site/v1/; route all Site API calls through ReaiSiteClient",
+							Message:  "calls fetch() directly against /site/v1/",
+							Hint:     "route all Site API calls through `createReaiClients(env).site` / `ReaiSiteClient` from `@reai/site-sdk`",
 						})
 					}
 				}
@@ -434,7 +445,8 @@ func workerRules() []Rule {
 								Repo:     repo.Name,
 								File:     f.RelPath,
 								Line:     lineNumberAt(f.Content, loc[0]),
-								Message:  fmt.Sprintf("browser asset references %q; keep ReAI API credentials and /api/* calls strictly inside the Cloudflare Worker", f.Content[loc[0]:loc[1]]),
+								Message:  fmt.Sprintf("browser asset references %q", f.Content[loc[0]:loc[1]]),
+								Hint:     "keep ReAI API credentials and /api/* calls strictly inside the Cloudflare Worker and expose only authenticated same-origin endpoints to browser JS",
 							})
 						}
 					}
@@ -722,6 +734,7 @@ func workerRules() []Rule {
 						Severity: SeverityError,
 						Repo:     repo.Name,
 						Message:  "uses caches.default with a synthetic .invalid/ cache key without scoping by credential digest, origin, or per-site cacheKey",
+						Hint:     "use `createIsolatedSiteCache` from `@reai/site-sdk` to scope every cache key by SHA-256(origin, apiBaseUrl, credential)",
 					}}
 				}
 				return nil
@@ -729,8 +742,8 @@ func workerRules() []Rule {
 		},
 		{
 			ID:          "worker/site-api-caching",
-			Severity:    SeverityWarn,
-			Description: "Site API storefronts should use Cloudflare Cache API (caches.default) + ETag revalidation",
+			Severity:    SeverityError,
+			Description: "Site API storefronts must use Cloudflare Cache API (caches.default) + ETag revalidation",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
 				if !repo.HasSiteAPI() || len(repo.WorkerSources) == 0 {
 					return nil
@@ -739,18 +752,20 @@ func workerRules() []Rule {
 				if !strings.Contains(code, "caches.default") {
 					return []Finding{{
 						Rule:     "worker/site-api-caching",
-						Severity: SeverityWarn,
+						Severity: SeverityError,
 						Repo:     repo.Name,
 						Message:  "Site API Worker does not use caches.default (every request hits ReAI synchronously)",
+						Hint:     "wrap catalog/site reads with `createIsolatedSiteCache` from `@reai/site-sdk` (never cache live availability)",
 					}}
 				}
 				lower := repo.AllWorkerCodeLower()
 				if !strings.Contains(lower, "if-none-match") && !strings.Contains(lower, "ifnonematch") && !strings.Contains(lower, "etag") {
 					return []Finding{{
 						Rule:     "worker/site-api-caching",
-						Severity: SeverityWarn,
+						Severity: SeverityError,
 						Repo:     repo.Name,
 						Message:  "Site API Worker uses caches.default without ETag / If-None-Match revalidation",
+						Hint:     "use `createIsolatedSiteCache` from `@reai/site-sdk` for conditional ETag / 304 SWR revalidation",
 					}}
 				}
 				return nil
@@ -769,7 +784,8 @@ func workerRules() []Rule {
 							Severity: SeverityError,
 							Repo:     repo.Name,
 							File:     doc.RelPath,
-							Message:  "contains internal commercial setup/pricing quote that should be removed before client handoff",
+							Message:  "contains internal commercial setup/pricing quote",
+							Hint:     "remove internal pricing/quote text from AGENTS.md so the repository is safe for client handoff",
 						})
 					}
 				}
@@ -778,8 +794,8 @@ func workerRules() []Rule {
 		},
 		{
 			ID:          "docs/wrangler-version-sync",
-			Severity:    SeverityWarn,
-			Description: "AGENTS.md wrangler@<version> examples should stay in sync with the fleet Wrangler pin",
+			Severity:    SeverityError,
+			Description: "AGENTS.md wrangler@<version> examples must stay in sync with the fleet Wrangler pin",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
 				var out []Finding
 				for _, doc := range repo.AgentsDocs {
@@ -788,10 +804,11 @@ func workerRules() []Rule {
 						if ver != hub.Policy.WranglerVersion {
 							out = append(out, Finding{
 								Rule:     "docs/wrangler-version-sync",
-								Severity: SeverityWarn,
+								Severity: SeverityError,
 								Repo:     repo.Name,
 								File:     doc.RelPath,
 								Message:  fmt.Sprintf("references wrangler@%s instead of fleet version wrangler@%s", ver, hub.Policy.WranglerVersion),
+								Hint:     fmt.Sprintf("update `wrangler@%s` to `wrangler@%s` in %s", ver, hub.Policy.WranglerVersion, doc.RelPath),
 							})
 						}
 					}

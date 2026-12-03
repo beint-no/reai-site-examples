@@ -45,6 +45,8 @@ func scanJSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findin
 		reportedDocumentDomain bool
 		reportedTsIgnore       bool
 		reportedInnerHTML      bool
+		reportedLegacyDOMAPI   bool
+		reportedUnloadEvent    bool
 
 		atLineStart = true
 		prevNonWS   byte
@@ -368,6 +370,33 @@ func scanJSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findin
 							Message:  "references deprecated document.domain",
 							Hint:     "use postMessage() or same-origin endpoints instead of document.domain",
 						})
+					} else if !reportedLegacyDOMAPI && ruleEnabled("js/no-legacy-dom-apis", rulePrefix) &&
+						i+12 <= n && s[i] == '.' && strings.HasPrefix(s[i+1:], "execCommand") && (i+12 == n || !isIdentByte[s[i+12]]) {
+						j := skipSpaceASCII(s, i+12)
+						if j < n && s[j] == '(' {
+							reportedLegacyDOMAPI = true
+							out = append(out, Finding{
+								Rule:     "js/no-legacy-dom-apis",
+								Severity: SeverityError,
+								Repo:     repo.Name,
+								File:     f.RelPath,
+								Line:     lineAt(start),
+								Message:  "calls deprecated document.execCommand()",
+								Hint:     "use navigator.clipboard.writeText() or modern Selection/Input APIs instead of document.execCommand()",
+							})
+						}
+					} else if !reportedLegacyDOMAPI && ruleEnabled("js/no-legacy-dom-apis", rulePrefix) &&
+						i+4 <= n && s[i] == '.' && strings.HasPrefix(s[i+1:], "all") && (i+4 == n || !isIdentByte[s[i+4]]) {
+						reportedLegacyDOMAPI = true
+						out = append(out, Finding{
+							Rule:     "js/no-legacy-dom-apis",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     f.RelPath,
+							Line:     lineAt(start),
+							Message:  "references obsolete document.all",
+							Hint:     "use document.querySelector() / document.querySelectorAll() instead of document.all",
+						})
 					}
 				}
 			case 'n':
@@ -406,7 +435,21 @@ func scanJSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findin
 					}
 				}
 			case 's':
-				if !dotBefore && (ident == "setTimeout" || ident == "setInterval") && !reportedImpliedEval && ruleEnabled("js/no-implied-eval", rulePrefix) {
+				if dotBefore && ident == "substr" && !reportedLegacyDOMAPI && ruleEnabled("js/no-legacy-dom-apis", rulePrefix) {
+					j := skipSpaceASCII(s, i)
+					if j < n && s[j] == '(' && !isMethodDefAfterParen(s, j) {
+						reportedLegacyDOMAPI = true
+						out = append(out, Finding{
+							Rule:     "js/no-legacy-dom-apis",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     f.RelPath,
+							Line:     lineAt(start),
+							Message:  "calls deprecated String.prototype.substr()",
+							Hint:     "replace .substr(start, len) with .slice(start, start + len)",
+						})
+					}
+				} else if !dotBefore && (ident == "setTimeout" || ident == "setInterval") && !reportedImpliedEval && ruleEnabled("js/no-implied-eval", rulePrefix) {
 					j := skipSpaceASCII(s, i)
 					if j < n && s[j] == '(' {
 						k := skipSpaceASCII(s, j+1)
@@ -441,6 +484,17 @@ func scanJSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findin
 							})
 						}
 					}
+				} else if dotBefore && ident == "charCode" && !reportedLegacyDOMAPI && ruleEnabled("js/no-legacy-dom-apis", rulePrefix) {
+					reportedLegacyDOMAPI = true
+					out = append(out, Finding{
+						Rule:     "js/no-legacy-dom-apis",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     f.RelPath,
+						Line:     lineAt(start),
+						Message:  "uses deprecated KeyboardEvent.charCode",
+						Hint:     "use event.key instead of deprecated .charCode",
+					})
 				} else if !isToolScript && !dotBefore && ident == "confirm" && !reportedBlockingDialog && ruleEnabled("js/no-alert-confirm-prompt", rulePrefix) {
 					j := skipSpaceASCII(s, i)
 					if j < n && s[j] == '(' && !isMethodDefAfterParen(s, j) {
@@ -457,7 +511,41 @@ func scanJSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findin
 					}
 				}
 			case 'a', 'p':
-				if !isToolScript && !dotBefore && (ident == "alert" || ident == "prompt") && !reportedBlockingDialog && ruleEnabled("js/no-alert-confirm-prompt", rulePrefix) {
+				if !dotBefore && ident == "arguments" && !reportedLegacyDOMAPI && ruleEnabled("js/no-legacy-dom-apis", rulePrefix) &&
+					i+7 <= n && s[i] == '.' && (strings.HasPrefix(s[i+1:], "callee") || strings.HasPrefix(s[i+1:], "caller")) && (i+7 == n || !isIdentByte[s[i+7]]) {
+					reportedLegacyDOMAPI = true
+					out = append(out, Finding{
+						Rule:     "js/no-legacy-dom-apis",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     f.RelPath,
+						Line:     lineAt(start),
+						Message:  fmt.Sprintf("uses deprecated arguments.%s", s[i+1:i+7]),
+						Hint:     "use a named function expression or rest parameters (...args) instead of arguments.callee/caller",
+					})
+				} else if ident == "addEventListener" && !reportedUnloadEvent && ruleEnabled("js/no-unload-events", rulePrefix) {
+					j := skipSpaceASCII(s, i)
+					if j < n && s[j] == '(' {
+						k := skipSpaceASCII(s, j+1)
+						if k < n && (s[k] == '"' || s[k] == '\'' || s[k] == '`') {
+							q := s[k]
+							rest := s[k+1:]
+							if (strings.HasPrefix(rest, "unload") && len(rest) > 6 && rest[6] == q) ||
+								(strings.HasPrefix(rest, "beforeunload") && len(rest) > 12 && rest[12] == q) {
+								reportedUnloadEvent = true
+								out = append(out, Finding{
+									Rule:     "js/no-unload-events",
+									Severity: SeverityError,
+									Repo:     repo.Name,
+									File:     f.RelPath,
+									Line:     lineAt(start),
+									Message:  "registers unload/beforeunload event listener (breaks bfcache)",
+									Hint:     "use 'pagehide' or 'visibilitychange' with navigator.sendBeacon() instead of unload/beforeunload",
+								})
+							}
+						}
+					}
+				} else if !isToolScript && !dotBefore && (ident == "alert" || ident == "prompt") && !reportedBlockingDialog && ruleEnabled("js/no-alert-confirm-prompt", rulePrefix) {
 					j := skipSpaceASCII(s, i)
 					if j < n && s[j] == '(' && !isMethodDefAfterParen(s, j) {
 						reportedBlockingDialog = true
@@ -487,7 +575,18 @@ func scanJSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findin
 							Hint:     "use Object.getPrototypeOf() / Object.create(null) instead of __proto__, and explicit bindings instead of with()",
 						})
 					}
-				} else if !isToolScript && !dotBefore && ident == "window" && !reportedBlockingDialog && ruleEnabled("js/no-alert-confirm-prompt", rulePrefix) {
+				} else if dotBefore && ident == "which" && !reportedLegacyDOMAPI && ruleEnabled("js/no-legacy-dom-apis", rulePrefix) {
+					reportedLegacyDOMAPI = true
+					out = append(out, Finding{
+						Rule:     "js/no-legacy-dom-apis",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     f.RelPath,
+						Line:     lineAt(start),
+						Message:  "uses deprecated KeyboardEvent/MouseEvent .which property",
+						Hint:     "use event.key (e.g. event.key === 'Enter') or event.button instead of .which",
+					})
+				} else if !isToolScript && !dotBefore && ident == "window" {
 					if i < n && s[i] == '.' {
 						mStart := i + 1
 						mEnd := mStart
@@ -495,7 +594,7 @@ func scanJSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findin
 							mEnd++
 						}
 						method := s[mStart:mEnd]
-						if method == "alert" || method == "confirm" || method == "prompt" {
+						if !reportedBlockingDialog && ruleEnabled("js/no-alert-confirm-prompt", rulePrefix) && (method == "alert" || method == "confirm" || method == "prompt") {
 							j := skipSpaceASCII(s, mEnd)
 							if j < n && s[j] == '(' {
 								reportedBlockingDialog = true
@@ -509,7 +608,47 @@ func scanJSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findin
 									Hint:     "use an accessible <dialog> element or inline status feedback instead of alert()/confirm()/prompt()",
 								})
 							}
+						} else if !reportedLegacyDOMAPI && ruleEnabled("js/no-legacy-dom-apis", rulePrefix) && method == "event" {
+							reportedLegacyDOMAPI = true
+							out = append(out, Finding{
+								Rule:     "js/no-legacy-dom-apis",
+								Severity: SeverityError,
+								Repo:     repo.Name,
+								File:     f.RelPath,
+								Line:     lineAt(start),
+								Message:  "references deprecated global window.event",
+								Hint:     "accept the event object as an explicit callback parameter: (event) => { ... }",
+							})
 						}
+					}
+				}
+			case 'k':
+				if dotBefore && ident == "keyCode" && !reportedLegacyDOMAPI && ruleEnabled("js/no-legacy-dom-apis", rulePrefix) {
+					reportedLegacyDOMAPI = true
+					out = append(out, Finding{
+						Rule:     "js/no-legacy-dom-apis",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     f.RelPath,
+						Line:     lineAt(start),
+						Message:  "uses deprecated KeyboardEvent.keyCode",
+						Hint:     "use event.key (e.g. event.key === 'Escape' or event.key === 'Enter') instead of .keyCode",
+					})
+				}
+			case 'u':
+				if !dotBefore && ident == "unescape" && !reportedLegacyDOMAPI && ruleEnabled("js/no-legacy-dom-apis", rulePrefix) {
+					j := skipSpaceASCII(s, i)
+					if j < n && s[j] == '(' && !isMethodDefAfterParen(s, j) {
+						reportedLegacyDOMAPI = true
+						out = append(out, Finding{
+							Rule:     "js/no-legacy-dom-apis",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     f.RelPath,
+							Line:     lineAt(start),
+							Message:  "calls deprecated global unescape()",
+							Hint:     "use decodeURIComponent() instead of deprecated unescape()",
+						})
 					}
 				}
 			case 'i', 'o':
@@ -519,12 +658,25 @@ func scanJSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findin
 					reportedInnerHTML = true
 					out = append(out, Finding{
 						Rule:     "js/no-innerhtml",
-						Severity: SeverityWarn,
+						Severity: SeverityError,
 						Repo:     repo.Name,
 						File:     f.RelPath,
 						Line:     lineAt(start),
 						Message:  fmt.Sprintf("uses legacy DOM HTML sink .%s", ident),
-						Hint:     "use <template>.content.cloneNode(true), document.createElement() / el() from @reai/site-sdk, textContent, and replaceChildren() instead",
+						Hint:     "build DOM nodes safely with <template>.content.cloneNode(true), document.createElement() / el() + mount() from @reai/site-sdk, textContent, and replaceChildren() (or DOMParser for trusted same-origin HTML fragments)",
+					})
+				} else if !isToolScript && !reportedUnloadEvent &&
+					(ident == "onunload" || ident == "onbeforeunload") &&
+					ruleEnabled("js/no-unload-events", rulePrefix) {
+					reportedUnloadEvent = true
+					out = append(out, Finding{
+						Rule:     "js/no-unload-events",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     f.RelPath,
+						Line:     lineAt(start),
+						Message:  fmt.Sprintf("uses legacy %s handler (breaks bfcache)", ident),
+						Hint:     "use window.addEventListener('pagehide', ...) or 'visibilitychange' with navigator.sendBeacon() instead",
 					})
 				}
 			case '_':

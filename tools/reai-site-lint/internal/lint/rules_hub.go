@@ -82,6 +82,7 @@ func hubRules() []Rule {
 							Repo:     "customer-sites",
 							File:     s.Path,
 							Message:  fmt.Sprintf("directory exists on disk but registration is incomplete (in .gitmodules=%v, in git index=%v)", s.InGitmodules, s.InGitIndex),
+							Hint:     "register the repository with `git submodule add https://github.com/beint-no/<repo>.git customer-sites/<path>` or remove the untracked directory",
 						})
 					} else if s.InGitmodules != s.InGitIndex {
 						out = append(out, Finding{
@@ -90,6 +91,7 @@ func hubRules() []Rule {
 							Repo:     "customer-sites",
 							File:     s.Path,
 							Message:  fmt.Sprintf("submodule registration mismatch (in .gitmodules=%v, in git index=%v)", s.InGitmodules, s.InGitIndex),
+							Hint:     "sync .gitmodules and the git index (`git submodule sync` or remove the stale entry)",
 						})
 					}
 					if s.InGitmodules && !strings.HasPrefix(s.URL, "https://github.com/beint-no/") {
@@ -99,6 +101,7 @@ func hubRules() []Rule {
 							Repo:     "customer-sites",
 							File:     "../.gitmodules",
 							Message:  fmt.Sprintf("submodule %s has non-standard URL %q", s.Path, s.URL),
+							Hint:     "use an HTTPS URL under `https://github.com/beint-no/<repo>.git` in .gitmodules",
 						})
 					}
 				}

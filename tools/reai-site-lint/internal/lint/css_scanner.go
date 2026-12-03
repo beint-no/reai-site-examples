@@ -375,12 +375,12 @@ func scanCSSFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Findi
 						reported100vh = true
 						out = append(out, Finding{
 							Rule:     "css/no-100vh",
-							Severity: SeverityWarn,
+							Severity: SeverityError,
 							Repo:     repo.Name,
 							File:     f.RelPath,
 							Line:     lineAt(i),
 							Message:  "uses 100vh",
-							Hint:     "use 100dvh (dynamic) or 100svh (small viewport) so mobile address bars do not clip content",
+							Hint:     "replace 100vh with 100dvh (dynamic viewport) or 100svh (small viewport) so mobile address bars do not clip content",
 						})
 					}
 				}
