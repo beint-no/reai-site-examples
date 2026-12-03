@@ -694,8 +694,55 @@ func TestJSNoInnerHTMLRule(t *testing.T) {
 		t.Fatalf("DiscoverSingleRepo: %v", err)
 	}
 	findings := Run(hub, Options{RulePrefix: "js/no-innerhtml"})
-	if len(findings) != 1 || findings[0].File != "public/bad.js" || findings[0].Severity != SeverityWarn {
-		t.Fatalf("expected single warn finding in public/bad.js, got: %+v", findings)
+	if len(findings) != 1 || findings[0].File != "public/bad.js" || findings[0].Severity != SeverityError || findings[0].Hint == "" {
+		t.Fatalf("expected single error finding with hint in public/bad.js, got: %+v", findings)
+	}
+}
+
+func TestV14ZeroLegacyErrorRulesAndHints(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("AGENTS.md", "# Demo\n")
+	write("public/index.html", `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Demo"><title>Demo</title><link rel="stylesheet" type="text/css" href="//cdn.example.com/a.css"><script type="text/javascript" src="/app.js" defer></script></head><body><h1>Hi</h1></body></html>`)
+	write("public/app.js", `const s = "abc".substr(0, 1); window.addEventListener("unload", () => {});`)
+	write("public/brand-favicon.jpg", "jpg")
+	write("public/logo.svg", "<svg/>")
+	write("public/logo.png", "png")
+
+	hub, err := DiscoverSingleRepo(dir, DefaultPolicy())
+	if err != nil {
+		t.Fatalf("DiscoverSingleRepo: %v", err)
+	}
+	findings := Run(hub, Options{})
+	got := map[string]Finding{}
+	for _, f := range findings {
+		if f.Hint == "" {
+			t.Fatalf("finding for rule %s is missing an actionable Hint: %+v", f.Rule, f)
+		}
+		got[f.Rule] = f
+	}
+	for _, want := range []string{
+		"html/no-protocol-relative-urls",
+		"html/no-legacy-script-type",
+		"js/no-legacy-dom-apis",
+		"js/no-unload-events",
+	} {
+		f, ok := got[want]
+		if !ok || f.Severity != SeverityError {
+			t.Fatalf("expected error rule %s to fire; got: %+v", want, findings)
+		}
+	}
+	if _, bad := got["assets/prefer-avif"]; bad {
+		t.Fatalf("brand-favicon.jpg and svg-backed logo.png should be exempt from assets/prefer-avif, got: %+v", got["assets/prefer-avif"])
 	}
 }
 

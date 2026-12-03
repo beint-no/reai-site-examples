@@ -210,6 +210,8 @@ func scanHTMLFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Find
 		reportedImgDims          bool
 		reportedOgImage          bool
 		reportedCanonical        bool
+		reportedProtoRelURL      bool
+		reportedLegacyScriptType bool
 		h1Count                  int
 		reportedMultiH1          bool
 		reportedPlaceholderText  bool
@@ -598,12 +600,24 @@ func scanHTMLFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Find
 					})
 				}
 			}
+			if !reportedProtoRelURL && len(rawURL) >= 3 && rawURL[0] == '/' && rawURL[1] == '/' && ruleEnabled("html/no-protocol-relative-urls", rulePrefix) {
+				reportedProtoRelURL = true
+				out = append(out, Finding{
+					Rule:     "html/no-protocol-relative-urls",
+					Severity: SeverityError,
+					Repo:     repo.Name,
+					File:     f.RelPath,
+					Line:     lineAt(lt),
+					Message:  fmt.Sprintf("uses legacy protocol-relative URL %q", rawURL),
+					Hint:     "replace //host/... with an explicit https://host/... URL",
+				})
+			}
 			if !reportedExternalCDN && ruleEnabled("html/no-external-cdn", rulePrefix) {
 				if matched, _ := findBannedCDNURL(rawURL); matched != "" {
 					reportedExternalCDN = true
 					out = append(out, Finding{
 						Rule:     "html/no-external-cdn",
-						Severity: SeverityWarn,
+						Severity: SeverityError,
 						Repo:     repo.Name,
 						File:     f.RelPath,
 						Line:     lineAt(lt),
@@ -764,6 +778,18 @@ func scanHTMLFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Find
 					}
 				}
 			} else if equalFoldASCII(tagName, "link") {
+				if !reportedLegacyScriptType && equalFoldASCII(trimSpaceASCII(typeVal), "text/css") && ruleEnabled("html/no-legacy-script-type", rulePrefix) {
+					reportedLegacyScriptType = true
+					out = append(out, Finding{
+						Rule:     "html/no-legacy-script-type",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     f.RelPath,
+						Line:     lineAt(lt),
+						Message:  `<link> declares obsolete type="text/css"`,
+						Hint:     `remove redundant type="text/css" from <link rel="stylesheet">`,
+					})
+				}
 				if !reportedCanonical && containsWordFoldASCII(relVal, "canonical") && ruleEnabled("html/canonical-https", rulePrefix) {
 					val := trimSpaceASCII(hrefVal)
 					if !hasPrefixFoldASCII(val, "https://") {
@@ -807,16 +833,30 @@ func scanHTMLFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Find
 						Hint:     "add muted playsinline to autoplaying <video> elements so browsers permit playback without startling users",
 					})
 				}
-			} else if equalFoldASCII(tagName, "style") && !selfClosing {
-				closeRel := indexFoldASCII(s[i:], "</style")
-				if closeRel < 0 {
-					i = n
-				} else {
-					gt := strings.IndexByte(s[i+closeRel:], '>')
-					if gt < 0 {
+			} else if equalFoldASCII(tagName, "style") {
+				if !reportedLegacyScriptType && equalFoldASCII(trimSpaceASCII(typeVal), "text/css") && ruleEnabled("html/no-legacy-script-type", rulePrefix) {
+					reportedLegacyScriptType = true
+					out = append(out, Finding{
+						Rule:     "html/no-legacy-script-type",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     f.RelPath,
+						Line:     lineAt(lt),
+						Message:  `<style> declares obsolete type="text/css"`,
+						Hint:     `remove redundant type="text/css" from <style>`,
+					})
+				}
+				if !selfClosing {
+					closeRel := indexFoldASCII(s[i:], "</style")
+					if closeRel < 0 {
 						i = n
 					} else {
-						i = i + closeRel + gt + 1
+						gt := strings.IndexByte(s[i+closeRel:], '>')
+						if gt < 0 {
+							i = n
+						} else {
+							i = i + closeRel + gt + 1
+						}
 					}
 				}
 			} else if equalFoldASCII(tagName, "label") && forVal != "" && !strings.Contains(forVal, "${") && !strings.Contains(forVal, "{{") {
@@ -824,6 +864,18 @@ func scanHTMLFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Find
 			}
 		case 6:
 			if equalFoldASCII(tagName, "script") {
+				if !reportedLegacyScriptType && (equalFoldASCII(trimSpaceASCII(typeVal), "text/javascript") || equalFoldASCII(trimSpaceASCII(typeVal), "application/javascript")) && ruleEnabled("html/no-legacy-script-type", rulePrefix) {
+					reportedLegacyScriptType = true
+					out = append(out, Finding{
+						Rule:     "html/no-legacy-script-type",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     f.RelPath,
+						Line:     lineAt(lt),
+						Message:  fmt.Sprintf(`<script> declares obsolete type=%q`, trimSpaceASCII(typeVal)),
+						Hint:     `omit legacy type="text/javascript" (or use type="module" for ES modules)`,
+					})
+				}
 				if inHead && !reportedSyncScript && hasSrc && !hasDefer && !hasAsync &&
 					!containsFoldASCII(typeVal, "module") && !containsFoldASCII(typeVal, "ld+json") &&
 					ruleEnabled("html/no-sync-script-in-head", rulePrefix) {

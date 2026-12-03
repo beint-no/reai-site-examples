@@ -30,6 +30,7 @@ func packageRules() []Rule {
 						Repo:     repo.Name,
 						File:     repo.Package.RelPath,
 						Message:  fmt.Sprintf("unexpected runtime dependencies: %s", strings.Join(names, ", ")),
+						Hint:     "remove runtime npm packages from `dependencies` and use native Web/Worker APIs or @reai/site-sdk (keep build/CLI tools under `devDependencies`)",
 					}}
 				}
 				return nil
@@ -51,6 +52,7 @@ func packageRules() []Rule {
 						Repo:     repo.Name,
 						File:     repo.Package.RelPath,
 						Message:  "missing wrangler in devDependencies",
+						Hint:     fmt.Sprintf(`add "wrangler": %q to devDependencies and refresh package-lock.json`, hub.Policy.WranglerVersion),
 					}}
 				}
 				if got != hub.Policy.WranglerVersion {
@@ -60,6 +62,7 @@ func packageRules() []Rule {
 						Repo:     repo.Name,
 						File:     repo.Package.RelPath,
 						Message:  fmt.Sprintf("wrangler is %q, expected exact pin %q", got, hub.Policy.WranglerVersion),
+						Hint:     fmt.Sprintf(`pin devDependencies.wrangler to %q (no ^ or ~) and run npm install`, hub.Policy.WranglerVersion),
 					}}
 				}
 				return nil
@@ -67,8 +70,8 @@ func packageRules() []Rule {
 		},
 		{
 			ID:          "pkg/workers-types-version",
-			Severity:    SeverityWarn,
-			Description: "@cloudflare/workers-types (when present) should match the fleet baseline version",
+			Severity:    SeverityError,
+			Description: "@cloudflare/workers-types (when present) must match the fleet baseline version",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
 				if repo.Package == nil || repo.Package.ParseErr != nil {
 					return nil
@@ -81,10 +84,11 @@ func packageRules() []Rule {
 				if trimmed != hub.Policy.WorkersTypesVersion {
 					return []Finding{{
 						Rule:     "pkg/workers-types-version",
-						Severity: SeverityWarn,
+						Severity: SeverityError,
 						Repo:     repo.Name,
 						File:     repo.Package.RelPath,
 						Message:  fmt.Sprintf("@cloudflare/workers-types is %q, expected %q", got, hub.Policy.WorkersTypesVersion),
+						Hint:     fmt.Sprintf(`update devDependencies["@cloudflare/workers-types"] to %q and refresh package-lock.json`, hub.Policy.WorkersTypesVersion),
 					}}
 				}
 				return nil
@@ -106,6 +110,7 @@ func packageRules() []Rule {
 						Repo:     repo.Name,
 						File:     repo.Package.RelPath,
 						Message:  fmt.Sprintf("missing engines.node (expected >=%d)", hub.Policy.MinNodeMajor),
+						Hint:     fmt.Sprintf(`add "engines": { "node": ">=%d" } to package.json`, hub.Policy.MinNodeMajor),
 					}}
 				}
 				m := nodeMajorRe.FindStringSubmatch(eng)
@@ -116,6 +121,7 @@ func packageRules() []Rule {
 						Repo:     repo.Name,
 						File:     repo.Package.RelPath,
 						Message:  fmt.Sprintf("unparseable engines.node %q", eng),
+						Hint:     fmt.Sprintf(`set "engines": { "node": ">=%d" } in package.json`, hub.Policy.MinNodeMajor),
 					}}
 				}
 				major, _ := strconv.Atoi(m[1])
@@ -126,6 +132,7 @@ func packageRules() []Rule {
 						Repo:     repo.Name,
 						File:     repo.Package.RelPath,
 						Message:  fmt.Sprintf("engines.node is %q, expected >=%d", eng, hub.Policy.MinNodeMajor),
+						Hint:     fmt.Sprintf(`bump engines.node in package.json to ">=%d"`, hub.Policy.MinNodeMajor),
 					}}
 				}
 				return nil
@@ -133,8 +140,8 @@ func packageRules() []Rule {
 		},
 		{
 			ID:          "pkg/allow-scripts-workerd",
-			Severity:    SeverityWarn,
-			Description: "If allowScripts is configured, workerd version should match the current Wrangler runtime",
+			Severity:    SeverityError,
+			Description: "If allowScripts is configured, workerd version must match the current Wrangler runtime",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
 				if repo.Package == nil || repo.Package.ParseErr != nil || len(repo.Package.AllowScripts) == 0 {
 					return nil
@@ -148,20 +155,22 @@ func packageRules() []Rule {
 					} else if strings.HasPrefix(k, "workerd@") {
 						out = append(out, Finding{
 							Rule:     "pkg/allow-scripts-workerd",
-							Severity: SeverityWarn,
+							Severity: SeverityError,
 							Repo:     repo.Name,
 							File:     repo.Package.RelPath,
 							Message:  fmt.Sprintf("stale allowScripts entry %q (expected %q)", k, expectedKey),
+							Hint:     fmt.Sprintf(`replace %q with %q: true in package.json allowScripts`, k, expectedKey),
 						})
 					}
 				}
 				if !hasExpected {
 					out = append(out, Finding{
 						Rule:     "pkg/allow-scripts-workerd",
-						Severity: SeverityWarn,
+						Severity: SeverityError,
 						Repo:     repo.Name,
 						File:     repo.Package.RelPath,
 						Message:  fmt.Sprintf("allowScripts is missing %q", expectedKey),
+						Hint:     fmt.Sprintf(`add %q: true to package.json allowScripts`, expectedKey),
 					})
 				}
 				return out
@@ -201,6 +210,7 @@ func packageRules() []Rule {
 						Repo:     repo.Name,
 						File:     repo.Package.RelPath,
 						Message:  `package.json is missing "private": true`,
+						Hint:     `add "private": true to package.json so site repos can never be accidentally published to npm`,
 					})
 				}
 				if repo.Package.Type != "module" {
@@ -242,7 +252,8 @@ func packageRules() []Rule {
 						Severity: SeverityError,
 						Repo:     repo.Name,
 						File:     repo.Package.RelPath,
-						Message:  `package.json scripts is missing "lint": "node tools/lint.mjs"`,
+						Message:  `package.json scripts is missing "lint"`,
+						Hint:     `add "lint": "node tools/lint.mjs" to package.json scripts`,
 					})
 				}
 				checkScript := strings.TrimSpace(repo.Package.Scripts["check"])
@@ -252,7 +263,8 @@ func packageRules() []Rule {
 						Severity: SeverityError,
 						Repo:     repo.Name,
 						File:     repo.Package.RelPath,
-						Message:  `package.json "check" script must invoke lint (e.g. "npm run lint && ...")`,
+						Message:  `package.json "check" script must invoke lint`,
+						Hint:     `set "check": "npm run lint && ..." in package.json so every pre-deploy check runs reai-site-lint`,
 					})
 				}
 				return out

@@ -81,8 +81,8 @@ func frontendRules() []Rule {
 		},
 		{
 			ID:          "css/no-100vh",
-			Severity:    SeverityWarn,
-			Description: "Prefer dynamic viewport units (100dvh / 100svh) over 100vh to avoid mobile browser-chrome overflow",
+			Severity:    SeverityError,
+			Description: "Prohibit 100vh; use dynamic viewport units (100dvh / 100svh) so mobile browser chrome does not clip content",
 		},
 		{
 			ID:          "css/no-float-layout",
@@ -103,8 +103,18 @@ func frontendRules() []Rule {
 		},
 		{
 			ID:          "html/no-external-cdn",
-			Severity:    SeverityWarn,
-			Description: "Avoid third-party CDN scripts, stylesheets, and fonts in HTML; self-host assets for privacy, CSP, and resilience",
+			Severity:    SeverityError,
+			Description: "Prohibit third-party CDN scripts, stylesheets, and fonts in HTML; self-host assets for privacy, CSP, and resilience",
+		},
+		{
+			ID:          "html/no-protocol-relative-urls",
+			Severity:    SeverityError,
+			Description: "Prohibit legacy protocol-relative // URLs in src/href attributes; use explicit https:// URLs",
+		},
+		{
+			ID:          "html/no-legacy-script-type",
+			Severity:    SeverityError,
+			Description: "Prohibit obsolete type=\"text/javascript\" / language=\"javascript\" on <script> and type=\"text/css\" on <link>/<style>",
 		},
 		{
 			ID:          "html/no-mixed-content",
@@ -280,8 +290,18 @@ func frontendRules() []Rule {
 		},
 		{
 			ID:          "js/no-innerhtml",
-			Severity:    SeverityWarn,
-			Description: "Disallow innerHTML / outerHTML / insertAdjacentHTML in browser JS; use <template>, createElement() / el(), textContent, and replaceChildren()",
+			Severity:    SeverityError,
+			Description: "Prohibit innerHTML / outerHTML / insertAdjacentHTML in browser JS; use <template>, createElement() / el(), textContent, and replaceChildren()",
+		},
+		{
+			ID:          "js/no-legacy-dom-apis",
+			Severity:    SeverityError,
+			Description: "Prohibit deprecated DOM/JS APIs (document.execCommand, document.all, window.event, unescape, .substr, arguments.callee, keyCode/which/charCode)",
+		},
+		{
+			ID:          "js/no-unload-events",
+			Severity:    SeverityError,
+			Description: "Prohibit unload/beforeunload handlers that disable browser Back/Forward Cache (bfcache); use pagehide or visibilitychange",
 		},
 	}
 }

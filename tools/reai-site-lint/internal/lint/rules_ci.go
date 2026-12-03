@@ -58,7 +58,8 @@ func ciRules() []Rule {
 								Severity: SeverityError,
 								Repo:     repo.Name,
 								File:     wf.RelPath,
-								Message:  fmt.Sprintf("automatic trigger %q violates manual-only Actions policy (use workflow_dispatch only)", t),
+								Message:  fmt.Sprintf("automatic trigger %q violates manual-only Actions policy", t),
+								Hint:     "change `on:` to `workflow_dispatch:` only; private customer repos deploy via local Wrangler commands or manual workflow dispatch",
 							})
 						}
 					}
@@ -86,6 +87,7 @@ func ciRules() []Rule {
 								Repo:     repo.Name,
 								File:     wf.RelPath,
 								Message:  fmt.Sprintf("action %q is not pinned to a 40-char commit SHA", ref),
+								Hint:     "pin every `uses:` to its full 40-char commit SHA with a version comment (e.g. `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`)",
 							})
 						}
 					}
@@ -109,6 +111,7 @@ func ciRules() []Rule {
 								Repo:     repo.Name,
 								File:     wf.RelPath,
 								Message:  fmt.Sprintf("uses wrangler@%s, expected wrangler@%s", ver, hub.Policy.WranglerVersion),
+								Hint:     fmt.Sprintf("replace `wrangler@%s` with `wrangler@%s` to match the fleet pin", ver, hub.Policy.WranglerVersion),
 							})
 						}
 					}
@@ -132,6 +135,7 @@ func ciRules() []Rule {
 								Repo:     repo.Name,
 								File:     wf.RelPath,
 								Message:  fmt.Sprintf("workflow uses node-version %d, expected >=%d", major, hub.Policy.MinNodeMajor),
+								Hint:     fmt.Sprintf("set `node-version: \"%d\"` in actions/setup-node to match package.json engines.node", hub.Policy.MinNodeMajor),
 							})
 						}
 					}
@@ -151,6 +155,7 @@ func ciRules() []Rule {
 						Repo:     repo.Name,
 						File:     ".github/dependabot.yml",
 						Message:  "missing .github/dependabot.yml",
+						Hint:     fmt.Sprintf("copy .github/dependabot.yml from beint-no/reai-storefront-starter (cron schedule %q)", hub.Policy.DependabotCron),
 					}}
 				}
 				c := repo.Dependabot.Content
@@ -162,6 +167,7 @@ func ciRules() []Rule {
 						Repo:     repo.Name,
 						File:     repo.Dependabot.RelPath,
 						Message:  fmt.Sprintf("missing twice-yearly cron schedule %q", hub.Policy.DependabotCron),
+						Hint:     fmt.Sprintf("set `schedule: { interval: cron, cronjob: %q }` in .github/dependabot.yml", hub.Policy.DependabotCron),
 					})
 				}
 				if strings.Contains(c, "dependency-type: development") || strings.Contains(c, `dependency-type: "development"`) {
@@ -170,7 +176,8 @@ func ciRules() []Rule {
 						Severity: SeverityError,
 						Repo:     repo.Name,
 						File:     repo.Dependabot.RelPath,
-						Message:  "Dependabot npm group restricts to development dependencies only; use patterns: ['*']",
+						Message:  "Dependabot npm group restricts to development dependencies only",
+						Hint:     "replace `dependency-type: development` with `patterns: ['*']` so all npm dependencies stay updated",
 					})
 				}
 				if len(repo.Workflows) == 0 && strings.Contains(c, "package-ecosystem: github-actions") {
@@ -180,6 +187,7 @@ func ciRules() []Rule {
 						Repo:     repo.Name,
 						File:     repo.Dependabot.RelPath,
 						Message:  "watches github-actions ecosystem despite having no .github/workflows/ directory",
+						Hint:     "remove the unused `package-ecosystem: github-actions` entry from .github/dependabot.yml",
 					})
 				}
 				return out

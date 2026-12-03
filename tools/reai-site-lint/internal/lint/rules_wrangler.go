@@ -78,7 +78,8 @@ func wranglerRules() []Rule {
 								Severity: SeverityError,
 								Repo:     repo.Name,
 								File:     w.RelPath,
-								Message:  fmt.Sprintf("previews.vars.%s looks like a secret committed in wrangler config; move to Cloudflare Worker secrets", k),
+								Message:  fmt.Sprintf("previews.vars.%s looks like a secret committed in wrangler config", k),
+								Hint:     fmt.Sprintf("remove %s from previews.vars and configure it via Cloudflare Worker secrets (`npx wrangler secret put %s`)", k, k),
 							})
 						}
 					}
@@ -100,6 +101,7 @@ func wranglerRules() []Rule {
 							Repo:     repo.Name,
 							File:     w.RelPath,
 							Message:  fmt.Sprintf("failed to parse JSONC: %v", w.ParseErr),
+							Hint:     "fix the JSONC syntax error (trailing comma, unquoted key, or unclosed string) in wrangler.jsonc",
 						})
 					}
 				}
@@ -122,7 +124,8 @@ func wranglerRules() []Rule {
 							Severity: SeverityError,
 							Repo:     repo.Name,
 							File:     w.RelPath,
-							Message:  "missing or disabled observability ({ \"enabled\": true })",
+							Message:  "missing or disabled observability",
+							Hint:     `add "observability": { "enabled": true } to wrangler.jsonc`,
 						})
 					}
 				}
@@ -146,6 +149,7 @@ func wranglerRules() []Rule {
 							Repo:     repo.Name,
 							File:     w.RelPath,
 							Message:  "missing compatibility_date",
+							Hint:     fmt.Sprintf(`add "compatibility_date": %q to wrangler.jsonc`, hub.Policy.MinCompatDate),
 						})
 					} else if w.CompatibilityDate < hub.Policy.MinCompatDate {
 						out = append(out, Finding{
@@ -154,6 +158,7 @@ func wranglerRules() []Rule {
 							Repo:     repo.Name,
 							File:     w.RelPath,
 							Message:  fmt.Sprintf("compatibility_date %q is older than fleet baseline %q", w.CompatibilityDate, hub.Policy.MinCompatDate),
+							Hint:     fmt.Sprintf(`bump "compatibility_date" to %q (or newer) in wrangler.jsonc`, hub.Policy.MinCompatDate),
 						})
 					}
 				}
@@ -162,8 +167,8 @@ func wranglerRules() []Rule {
 		},
 		{
 			ID:          "wrangler/schema",
-			Severity:    SeverityWarn,
-			Description: "$schema must be valid (no malformed relative URLs like ../../https://...)",
+			Severity:    SeverityError,
+			Description: "$schema must be present and valid (no malformed relative URLs like ../../https://...)",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
 				var out []Finding
 				for _, w := range repo.Wranglers {
@@ -173,10 +178,11 @@ func wranglerRules() []Rule {
 					if w.Schema == "" {
 						out = append(out, Finding{
 							Rule:     "wrangler/schema",
-							Severity: SeverityWarn,
+							Severity: SeverityError,
 							Repo:     repo.Name,
 							File:     w.RelPath,
 							Message:  "missing $schema property for editor validation",
+							Hint:     `add "$schema": "https://unpkg.com/wrangler/config-schema.json" (or "node_modules/wrangler/config-schema.json") to wrangler.jsonc`,
 						})
 						continue
 					}
@@ -188,6 +194,7 @@ func wranglerRules() []Rule {
 								Repo:     repo.Name,
 								File:     w.RelPath,
 								Message:  fmt.Sprintf("malformed $schema path %q", w.Schema),
+								Hint:     `set "$schema": "https://unpkg.com/wrangler/config-schema.json"`,
 							})
 						}
 						continue
@@ -201,6 +208,7 @@ func wranglerRules() []Rule {
 								Repo:     repo.Name,
 								File:     w.RelPath,
 								Message:  fmt.Sprintf("local $schema %q does not exist", w.Schema),
+								Hint:     `set "$schema": "https://unpkg.com/wrangler/config-schema.json" or point to an existing schema file`,
 							})
 						}
 					}
@@ -232,39 +240,8 @@ func wranglerRules() []Rule {
 							Severity: SeverityError,
 							Repo:     repo.Name,
 							File:     w.RelPath,
-							Message:  "previews.vars does not disable checkout (expected CHECKOUT_ENABLED=\"false\" or equivalent)",
-						})
-					}
-				}
-				return out
-			},
-		},
-		{
-			ID:          "wrangler/routes-declared",
-			Severity:    SeverityWarn,
-			Description: "Flag live custom-domain sites whose wrangler.jsonc relies on dashboard-only routes",
-			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
-				liveNoRoutes := map[string]string{
-					"budmates":  "budmates.no",
-					"maetti-no": "maetti.no",
-					"mihigo":    "mihigo-mat-og-smak.no",
-				}
-				domain, tracked := liveNoRoutes[repo.Name]
-				if !tracked {
-					return nil
-				}
-				var out []Finding
-				for _, w := range repo.Wranglers {
-					if w.ParseErr != nil || w.IsLegacy || w.IsAlias || w.IsTemplate {
-						continue
-					}
-					if len(w.Routes) == 0 {
-						out = append(out, Finding{
-							Rule:     "wrangler/routes-declared",
-							Severity: SeverityWarn,
-							Repo:     repo.Name,
-							File:     w.RelPath,
-							Message:  fmt.Sprintf("live domain %s is configured in Cloudflare dashboard but omitted from wrangler routes", domain),
+							Message:  "previews.vars does not disable checkout",
+							Hint:     `set "previews": { "vars": { "CHECKOUT_ENABLED": "false" } } in wrangler.jsonc so preview URLs can never create live orders`,
 						})
 					}
 				}
