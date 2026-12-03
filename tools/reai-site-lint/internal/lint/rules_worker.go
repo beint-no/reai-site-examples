@@ -19,6 +19,16 @@ var (
 	cachedAvailabilityRe  = regexp.MustCompile(`(?i)caches\.default\.put\s*\([^)]*availabilit`)
 )
 
+func activeMainWranglers(repo *RepoContext) []WranglerConfig {
+	var out []WranglerConfig
+	for _, w := range repo.Wranglers {
+		if w.ParseErr == nil && !w.IsLegacy && !w.IsAlias && !w.IsTemplate && w.Main != "" {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
 func workerRules() []Rule {
 	return []Rule{
 		{
@@ -29,16 +39,32 @@ func workerRules() []Rule {
 				if len(repo.WorkerSources) == 0 {
 					return nil
 				}
-				code := repo.AllWorkerCodeLower()
-				if !strings.Contains(code, "strict-transport-security") {
-					return []Finding{{
-						Rule:     "worker/hsts",
-						Severity: SeverityError,
-						Repo:     repo.Name,
-						Message:  "Worker source never sets Strict-Transport-Security header",
-					}}
+				active := activeMainWranglers(repo)
+				if len(active) == 0 {
+					if !strings.Contains(repo.AllWorkerCodeLower(), "strict-transport-security") {
+						return []Finding{{
+							Rule:     "worker/hsts",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							Message:  "Worker source never sets Strict-Transport-Security header",
+						}}
+					}
+					return nil
 				}
-				return nil
+				var out []Finding
+				for _, w := range active {
+					code := repo.ActiveWorkerCodeLower(w)
+					if !strings.Contains(code, "strict-transport-security") {
+						out = append(out, Finding{
+							Rule:     "worker/hsts",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     w.Main,
+							Message:  fmt.Sprintf("Worker entrypoint %s (%s) never sets Strict-Transport-Security header", w.Main, w.RelPath),
+						})
+					}
+				}
+				return out
 			},
 		},
 		{
@@ -46,30 +72,49 @@ func workerRules() []Rule {
 			Severity:    SeverityError,
 			Description: "Workers with workers_dev enabled must guard *.workers.dev with X-Robots-Tag noindex",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
-				needsGuard := false
-				for _, w := range repo.Wranglers {
-					if w.ParseErr == nil && (w.WorkersDev == nil || *w.WorkersDev) {
-						needsGuard = true
-						break
-					}
-				}
-				if !needsGuard || len(repo.WorkerSources) == 0 {
+				if len(repo.WorkerSources) == 0 {
 					return nil
 				}
-				code := repo.AllWorkerCodeLower()
-				hasHeader := strings.Contains(code, "x-robots-tag") && strings.Contains(code, "noindex")
-				hasHostCheck := strings.Contains(code, ".workers.dev") ||
-					strings.Contains(code, "workers.dev") ||
-					(strings.Contains(code, ".hostname") && strings.Contains(code, "x-robots-tag"))
-				if !hasHeader || !hasHostCheck {
-					return []Finding{{
-						Rule:     "worker/workers-dev-noindex",
-						Severity: SeverityError,
-						Repo:     repo.Name,
-						Message:  "Worker has workers_dev enabled but does not guard *.workers.dev with X-Robots-Tag: noindex",
-					}}
+				var guarded []WranglerConfig
+				for _, w := range repo.Wranglers {
+					if w.ParseErr == nil && !w.IsLegacy && !w.IsAlias && !w.IsTemplate && (w.WorkersDev == nil || *w.WorkersDev) {
+						guarded = append(guarded, w)
+					}
 				}
-				return nil
+				if len(guarded) == 0 {
+					return nil
+				}
+				checkCode := func(code string) bool {
+					hasHeader := strings.Contains(code, "x-robots-tag") && strings.Contains(code, "noindex")
+					hasHostCheck := strings.Contains(code, ".workers.dev") ||
+						strings.Contains(code, "workers.dev") ||
+						(strings.Contains(code, ".hostname") && strings.Contains(code, "x-robots-tag"))
+					return hasHeader && hasHostCheck
+				}
+				var out []Finding
+				seen := map[string]bool{}
+				for _, w := range guarded {
+					code := repo.ActiveWorkerCodeLower(w)
+					if !checkCode(code) {
+						key := w.Main + "|" + w.RelPath
+						if seen[key] {
+							continue
+						}
+						seen[key] = true
+						file := w.Main
+						if file == "" {
+							file = w.RelPath
+						}
+						out = append(out, Finding{
+							Rule:     "worker/workers-dev-noindex",
+							Severity: SeverityError,
+							Repo:     repo.Name,
+							File:     file,
+							Message:  "Worker has workers_dev enabled but does not guard *.workers.dev with X-Robots-Tag: noindex",
+						})
+					}
+				}
+				return out
 			},
 		},
 		{

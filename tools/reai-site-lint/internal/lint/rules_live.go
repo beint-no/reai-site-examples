@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -16,17 +18,22 @@ type liveTarget struct {
 	WorkersDev string
 }
 
+var (
+	liveAssetAttrRe   = regexp.MustCompile(`(?i)\b(?:src|href)\s*=\s*["']([^"'#]+)["']`)
+	liveAssetSrcsetRe = regexp.MustCompile(`(?i)\bsrcset\s*=\s*["']([^"']+)["']`)
+)
+
 func liveRules() []Rule {
 	return []Rule{
 		{
 			ID:          "live/http-checks",
 			Severity:    SeverityError,
-			Description: "Verify live apex HTTPS (200 + HSTS), www->apex 301/308 redirect, and *.workers.dev X-Robots-Tag + robots.txt Disallow",
+			Description: "Verify live apex HTTPS (200 + HSTS + nosniff + homepage static assets), www->apex 301/308 redirect, and *.workers.dev 200 + X-Robots-Tag + robots.txt Disallow",
 			LiveOnly:    true,
 			RunHub: func(hub *HubContext) []Finding {
 				targets := collectLiveTargets(hub)
 				client := &http.Client{
-					Timeout: 10 * time.Second,
+					Timeout: 12 * time.Second,
 					CheckRedirect: func(req *http.Request, via []*http.Request) error {
 						return http.ErrUseLastResponse
 					},
@@ -55,7 +62,7 @@ func liveRules() []Rule {
 							checkWWW(client, t, add)
 						}
 						if t.WorkersDev != "" {
-							checkWorkersDev(client, t, add)
+							checkWorkersDev(client, t, t.ApexDomain == "", add)
 						}
 					}()
 				}
@@ -79,11 +86,15 @@ func collectLiveTargets(hub *HubContext) []liveTarget {
 		"glacier-norway":                {domain: "", hasWWW: false, wdev: "glacier-norway.grafix-norway.workers.dev"},
 		"new-movements":                 {domain: "newmovements.com", hasWWW: true, wdev: ""},
 		"coco-friends-littsnob":         {domain: "", hasWWW: false, wdev: "coco-friends-littsnob.respiro.workers.dev"},
-		"evensensolution-as-modchronos": {domain: "modchronos.com", hasWWW: false, wdev: "modchronos.respiro.workers.dev"},
+		"dravia-as-dravia":              {domain: "", hasWWW: false, wdev: "dravia.respiro.workers.dev"},
+		"rotation-as-rotation":          {domain: "", hasWWW: false, wdev: "rotation-as.respiro.workers.dev"},
+		"oliven-as-oliven":              {domain: "", hasWWW: false, wdev: "oliven-as.respiro.workers.dev"},
+		"sway-pilates-sway-pilates":     {domain: "", hasWWW: false, wdev: "sway-pilates.respiro.workers.dev"},
+		"evensensolution-as-modchronos": {domain: "modchronos.com", hasWWW: true, wdev: "modchronos.respiro.workers.dev"},
 		"kebabking":                     {domain: "kebabkingtrondheim.no", hasWWW: true, wdev: "kebabkingtrondheim.respiro.workers.dev"},
 		"jag-takst":                     {domain: "jag-takst.no", hasWWW: false, wdev: "jag-takst.respiro.workers.dev"},
 		"famme-as-sites":                {domain: "endorphin.no", hasWWW: true, wdev: "endorphin.respiro.workers.dev"},
-		"maetti-no":                     {domain: "maetti.no", hasWWW: false, wdev: "maetti.respiro.workers.dev"},
+		"maetti-no":                     {domain: "maetti.no", hasWWW: true, wdev: "maetti.respiro.workers.dev"},
 		"mihigo":                        {domain: "mihigo-mat-og-smak.no", hasWWW: true, wdev: "mihigo.respiro.workers.dev"},
 	}
 
@@ -106,68 +117,180 @@ func collectLiveTargets(hub *HubContext) []liveTarget {
 				HasWWW:     k.hasWWW,
 				WorkersDev: k.wdev,
 			})
+			continue
+		}
+		// Auto-discover any other Respiro preview Worker from wrangler.jsonc.
+		for _, w := range repo.Wranglers {
+			if w.ParseErr == nil && !w.IsLegacy && !w.IsAlias && !w.IsTemplate && w.Name != "" && (w.WorkersDev == nil || *w.WorkersDev) {
+				targets = append(targets, liveTarget{
+					Repo:       repo.Name,
+					WorkersDev: w.Name + ".respiro.workers.dev",
+				})
+				break
+			}
 		}
 	}
 	return targets
 }
 
-func checkApex(client *http.Client, t liveTarget, add func(Finding)) {
-	url := "https://" + t.ApexDomain + "/"
-	resp, err := client.Get(url)
+func isStaticAssetPath(p string) bool {
+	low := strings.ToLower(p)
+	for _, ext := range [...]string{".css", ".js", ".mjs", ".avif", ".webp", ".png", ".jpg", ".jpeg", ".svg", ".ico", ".woff2"} {
+		if strings.HasSuffix(low, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+// extractLocalAssetURLs extracts unique same-origin static asset URLs from HTML markup.
+func extractLocalAssetURLs(baseURL, html string) []string {
+	base, err := url.Parse(baseURL)
 	if err != nil {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: url, Message: fmt.Sprintf("request failed: %v", err)})
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	addRef := func(raw string) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" || strings.HasPrefix(raw, "#") || strings.HasPrefix(raw, "data:") ||
+			strings.HasPrefix(raw, "mailto:") || strings.HasPrefix(raw, "tel:") || strings.HasPrefix(raw, "javascript:") {
+			return
+		}
+		ref, err := url.Parse(raw)
+		if err != nil {
+			return
+		}
+		resolved := base.ResolveReference(ref)
+		if !strings.EqualFold(resolved.Host, base.Host) || !isStaticAssetPath(resolved.Path) {
+			return
+		}
+		resolved.Fragment = ""
+		s := resolved.String()
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, m := range liveAssetAttrRe.FindAllStringSubmatch(html, -1) {
+		if len(m) >= 2 {
+			addRef(m[1])
+		}
+	}
+	for _, m := range liveAssetSrcsetRe.FindAllStringSubmatch(html, -1) {
+		if len(m) < 2 {
+			continue
+		}
+		for _, part := range strings.Split(m[1], ",") {
+			fields := strings.Fields(part)
+			if len(fields) > 0 {
+				addRef(fields[0])
+			}
+		}
+	}
+	return out
+}
+
+func checkHomepageAssets(client *http.Client, baseURL, html string, t liveTarget, add func(Finding)) {
+	assets := extractLocalAssetURLs(baseURL, html)
+	if len(assets) == 0 {
 		return
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for _, assetURL := range assets {
+		assetURL := assetURL
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			resp, err := client.Get(assetURL)
+			if err != nil {
+				add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: assetURL, Message: fmt.Sprintf("homepage asset request failed: %v", err)})
+				return
+			}
+			n, _ := io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK || n == 0 {
+				add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: assetURL, Message: fmt.Sprintf("homepage asset returned HTTP %d (%d bytes)", resp.StatusCode, n)})
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func checkApex(client *http.Client, t liveTarget, add func(Finding)) {
+	pageURL := "https://" + t.ApexDomain + "/"
+	resp, err := client.Get(pageURL)
+	if err != nil {
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("request failed: %v", err)})
+		return
+	}
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
 	resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: url, Message: fmt.Sprintf("expected HTTP 200, got %d", resp.StatusCode)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("expected HTTP 200, got %d", resp.StatusCode)})
+		return
 	}
 	hsts := resp.Header.Get("Strict-Transport-Security")
 	if !strings.Contains(strings.ToLower(hsts), "max-age=") {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: url, Message: "missing Strict-Transport-Security header"})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: "missing Strict-Transport-Security header"})
 	}
+	if !strings.EqualFold(resp.Header.Get("X-Content-Type-Options"), "nosniff") {
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: "missing X-Content-Type-Options: nosniff header"})
+	}
+	checkHomepageAssets(client, pageURL, string(bodyBytes), t, add)
 }
 
 func checkWWW(client *http.Client, t liveTarget, add func(Finding)) {
-	url := "https://www." + t.ApexDomain + "/"
-	resp, err := client.Get(url)
+	wwwURL := "https://www." + t.ApexDomain + "/"
+	resp, err := client.Get(wwwURL)
 	if err != nil {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: url, Message: fmt.Sprintf("www request failed: %v", err)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: wwwURL, Message: fmt.Sprintf("www request failed: %v", err)})
 		return
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 
 	if resp.StatusCode != http.StatusMovedPermanently && resp.StatusCode != http.StatusPermanentRedirect {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: url, Message: fmt.Sprintf("expected 301/308 www redirect, got %d", resp.StatusCode)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: wwwURL, Message: fmt.Sprintf("expected 301/308 www redirect, got %d", resp.StatusCode)})
 		return
 	}
 	loc := resp.Header.Get("Location")
 	expectedPrefix := "https://" + t.ApexDomain
 	if !strings.HasPrefix(loc, expectedPrefix) {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: url, Message: fmt.Sprintf("www redirect location %q does not target %s", loc, expectedPrefix)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: wwwURL, Message: fmt.Sprintf("www redirect location %q does not target %s", loc, expectedPrefix)})
 	}
 }
 
-func checkWorkersDev(client *http.Client, t liveTarget, add func(Finding)) {
-	url := "https://" + t.WorkersDev + "/"
-	resp, err := client.Get(url)
+func checkWorkersDev(client *http.Client, t liveTarget, checkAssets bool, add func(Finding)) {
+	pageURL := "https://" + t.WorkersDev + "/"
+	resp, err := client.Get(pageURL)
 	if err != nil {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: url, Message: fmt.Sprintf("workers.dev request failed: %v", err)})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("workers.dev request failed: %v", err)})
 		return
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
 	resp.Body.Close()
 
+	if resp.StatusCode != http.StatusOK {
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("workers.dev expected HTTP 200, got %d", resp.StatusCode)})
+	}
 	xrt := strings.ToLower(resp.Header.Get("X-Robots-Tag"))
 	if !strings.Contains(xrt, "noindex") {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: url, Message: fmt.Sprintf("workers.dev response missing X-Robots-Tag noindex (got %q)", resp.Header.Get("X-Robots-Tag"))})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: fmt.Sprintf("workers.dev response missing X-Robots-Tag noindex (got %q)", resp.Header.Get("X-Robots-Tag"))})
 	}
 	hsts := resp.Header.Get("Strict-Transport-Security")
 	if !strings.Contains(strings.ToLower(hsts), "max-age=") {
-		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: url, Message: "workers.dev response missing Strict-Transport-Security header"})
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: "workers.dev response missing Strict-Transport-Security header"})
+	}
+	if !strings.EqualFold(resp.Header.Get("X-Content-Type-Options"), "nosniff") {
+		add(Finding{Rule: "live/http-checks", Severity: SeverityError, Repo: t.Repo, File: pageURL, Message: "workers.dev response missing X-Content-Type-Options: nosniff header"})
+	}
+	if checkAssets && resp.StatusCode == http.StatusOK {
+		checkHomepageAssets(client, pageURL, string(bodyBytes), t, add)
 	}
 
 	robotsURL := "https://" + t.WorkersDev + "/robots.txt"
@@ -176,9 +299,9 @@ func checkWorkersDev(client *http.Client, t liveTarget, add func(Finding)) {
 		add(Finding{Rule: "live/http-checks", Severity: SeverityWarn, Repo: t.Repo, File: robotsURL, Message: fmt.Sprintf("robots.txt check failed: %v", err)})
 		return
 	}
-	bodyBytes, _ := io.ReadAll(io.LimitReader(rResp.Body, 4096))
+	rBodyBytes, _ := io.ReadAll(io.LimitReader(rResp.Body, 4096))
 	rResp.Body.Close()
-	bodyLower := strings.ToLower(string(bodyBytes))
+	bodyLower := strings.ToLower(string(rBodyBytes))
 	if !strings.Contains(bodyLower, "disallow: /") {
 		add(Finding{Rule: "live/http-checks", Severity: SeverityWarn, Repo: t.Repo, File: robotsURL, Message: "workers.dev /robots.txt does not contain Disallow: /"})
 	}

@@ -17,6 +17,7 @@ import {
   deriveCacheScope,
   escapeHtml,
   escapeJsonLd,
+  finalizeResponse,
   handleAnalyticsIngest,
   handleCanonicalRedirect,
   handleWorkersDevRobots,
@@ -408,4 +409,32 @@ test("createStaticSiteWorker handles www redirect, workers.dev robots, security 
   const hook = await worker.fetch(new Request("https://example.no/ping"), env, {});
   assert.equal(await hook.text(), "pong");
   assert.match(hook.headers.get("Strict-Transport-Security") || "", /max-age=31536000/);
+});
+
+test("finalizeResponse preserves custom headers while enforcing HSTS, baseline security headers, and workers.dev noindex", async () => {
+  const asset = new Response("body{}", {
+    status: 200,
+    headers: {
+      "Content-Type": "text/css; charset=utf-8",
+      "Referrer-Policy": "same-origin",
+      "X-Robots-Tag": "index, follow",
+    },
+  });
+  const finalized = finalizeResponse(asset, "https://preview.respiro.workers.dev/style.css", {
+    frameOptions: "DENY",
+    applyDefaultCsp: true,
+  });
+  assert.equal(finalized.status, 200);
+  assert.equal(await finalized.text(), "body{}");
+  assert.equal(finalized.headers.get("Content-Type"), "text/css; charset=utf-8");
+  assert.equal(finalized.headers.get("Referrer-Policy"), "same-origin", "preserves existing header by default");
+  assert.equal(finalized.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(finalized.headers.get("X-Frame-Options"), "DENY");
+  assert.ok(finalized.headers.get("Content-Security-Policy"));
+  assert.match(finalized.headers.get("Strict-Transport-Security") || "", /max-age=31536000/);
+  assert.equal(
+    finalized.headers.get("X-Robots-Tag"),
+    "noindex, nofollow",
+    "always overrides X-Robots-Tag on *.workers.dev",
+  );
 });
