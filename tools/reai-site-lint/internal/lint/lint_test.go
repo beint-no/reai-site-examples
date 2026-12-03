@@ -562,6 +562,71 @@ export default { fetch(req) { const h = new Headers({"Strict-Transport-Security"
 	if !got["worker/workers-dev-noindex"] {
 		t.Fatalf("expected worker/workers-dev-noindex to flag src/studio.js despite unused src/worker.js; got %+v", findings)
 	}
+	if !got["worker/security-headers"] {
+		t.Fatalf("expected worker/security-headers to flag src/studio.js despite unused src/worker.js; got %+v", findings)
+	}
+}
+
+func TestDualApiAndAssetCaseLintRules(t *testing.T) {
+	hub := &HubContext{
+		Root:   "/tmp/hub",
+		Policy: DefaultPolicy(),
+		Repos: []*RepoContext{
+			{
+				Name:        "dual-api-test",
+				Path:        "sites/dual-api-test",
+				Kind:        "site",
+				IsCustomer:  true,
+				Initialized: true,
+				Wranglers: []WranglerConfig{
+					{
+						RelPath: "wrangler.jsonc",
+						Main:    "src/worker.js",
+						Vars:    map[string]string{"REAI_BASE_URL": "https://app.reai.no"},
+					},
+				},
+				WorkerSources: []SourceFile{
+					{
+						RelPath: "src/worker.js",
+						Content: `export default { async fetch(req, env) {
+  const token = env.REAI_SITE_TOKEN;
+  const res = await fetch("https://app.reai.no/api/invoices", { headers: { Authorization: "Bearer " + token } });
+  await caches.default.put("https://cache.invalid/api/invoices", res.clone());
+  return new Response('<img src="/assets/Hero.avif">');
+} };`,
+					},
+				},
+				FrontendJS: []SourceFile{
+					{
+						RelPath: "public/app.js",
+						Content: `fetch("https://app.reai.no/api/subscriptions");`,
+					},
+				},
+				PublicFiles: map[string]map[string]bool{
+					"public": {
+						"/assets/hero.avif": true,
+					},
+				},
+			},
+		},
+	}
+	hub.Repos[0].Finalize()
+	findings := Run(hub, Options{})
+	got := map[string]bool{}
+	for _, f := range findings {
+		got[f.Rule] = true
+	}
+	for _, want := range []string{
+		"worker/public-api-client-boundary",
+		"public-api/no-browser-token-leak",
+		"public-api/no-edge-cache",
+		"worker/standard-reai-env-vars",
+		"assets/local-refs-case-match",
+	} {
+		if !got[want] {
+			t.Fatalf("expected rule %s to fire; got findings: %+v", want, findings)
+		}
+	}
 }
 
 func TestExtractLocalAssetURLs(t *testing.T) {

@@ -161,6 +161,7 @@ type RepoContext struct {
 	cachedWorkerCode      string
 	cachedWorkerCodeLower string
 	cachedWorkerCodeReady bool
+	cachedActiveCode      map[string]string
 }
 
 // HasSiteAPI reports whether this repository uses the ReAI Site API.
@@ -204,6 +205,17 @@ func (r *RepoContext) Finalize() {
 	r.cachedWorkerCode = b.String()
 	r.cachedWorkerCodeLower = strings.ToLower(r.cachedWorkerCode)
 	r.cachedWorkerCodeReady = true
+	if len(r.Wranglers) > 0 {
+		r.cachedActiveCode = make(map[string]string, len(r.Wranglers))
+		for _, w := range r.Wranglers {
+			if w.ParseErr == nil && !w.IsLegacy && !w.IsAlias && !w.IsTemplate && w.Main != "" {
+				key := w.RelPath + "|" + w.Main
+				if _, exists := r.cachedActiveCode[key]; !exists {
+					r.cachedActiveCode[key] = r.computeActiveWorkerCodeLower(w)
+				}
+			}
+		}
+	}
 }
 
 // AllWorkerCode returns concatenated JS/MJS worker code (cached when Finalize was called).
@@ -237,6 +249,15 @@ func (r *RepoContext) ActiveWorkerCodeLower(w WranglerConfig) string {
 	if w.Main == "" || len(r.WorkerSources) == 0 {
 		return r.AllWorkerCodeLower()
 	}
+	if r.cachedActiveCode != nil {
+		if cached, ok := r.cachedActiveCode[w.RelPath+"|"+w.Main]; ok {
+			return cached
+		}
+	}
+	return r.computeActiveWorkerCodeLower(w)
+}
+
+func (r *RepoContext) computeActiveWorkerCodeLower(w WranglerConfig) string {
 	byPath := make(map[string]SourceFile, len(r.WorkerSources))
 	for _, s := range r.WorkerSources {
 		byPath[path.Clean(strings.ReplaceAll(s.RelPath, "\\", "/"))] = s

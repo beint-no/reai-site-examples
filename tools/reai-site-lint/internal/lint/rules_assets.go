@@ -2,8 +2,11 @@ package lint
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
+
+var staticLocalAssetRefRe = regexp.MustCompile(`(?i)\b(?:src|href)\s*=\s*["'](/[^"'#?]+\.(?:avif|webp|png|jpe?g|svg|css|js|mjs|woff2))["']`)
 
 const (
 	oversizedImageBytes = 500 * 1024 // 500 KB
@@ -348,6 +351,55 @@ func assetRules() []Rule {
 						})
 					}
 				}
+				return out
+			},
+		},
+		{
+			ID:          "assets/local-refs-case-match",
+			Severity:    SeverityError,
+			Description: "Static asset references in HTML/Worker markup must match on-disk public/ filenames case-sensitively (prevents Cloudflare Workers 404s on macOS)",
+			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
+				if len(repo.PublicFiles) == 0 {
+					return nil
+				}
+				exactAll := map[string]bool{}
+				lowerToExact := map[string]string{}
+				for _, files := range repo.PublicFiles {
+					for p := range files {
+						exactAll[p] = true
+						lowerToExact[strings.ToLower(p)] = p
+					}
+				}
+				var out []Finding
+				checkFiles := func(files []SourceFile) {
+					for _, f := range files {
+						if !strings.Contains(f.Content, `="/`) && !strings.Contains(f.Content, `='/`) {
+							continue
+						}
+						for _, m := range staticLocalAssetRefRe.FindAllStringSubmatchIndex(f.Content, -1) {
+							ref := f.Content[m[2]:m[3]]
+							if strings.Contains(ref, "${") || strings.Contains(ref, "{{") {
+								continue
+							}
+							if exactAll[ref] {
+								continue
+							}
+							if actual, ok := lowerToExact[strings.ToLower(ref)]; ok {
+								out = append(out, Finding{
+									Rule:     "assets/local-refs-case-match",
+									Severity: SeverityError,
+									Repo:     repo.Name,
+									File:     f.RelPath,
+									Line:     lineNumberAt(f.Content, m[2]),
+									Message:  fmt.Sprintf("asset reference %q differs in case from on-disk file %q (will 404 on Cloudflare Workers)", ref, actual),
+									Hint:     fmt.Sprintf("update the reference to %q", actual),
+								})
+							}
+						}
+					}
+				}
+				checkFiles(repo.FrontendHTML)
+				checkFiles(repo.WorkerSources)
 				return out
 			},
 		},
