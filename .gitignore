@@ -1,0 +1,11 @@
+node_modules/
+.dev.vars
+.wrangler/
+.DS_Store
+*.log
+.tools/
+dist/
+starter/public/assets/
+.local/
+demo/public/starter/
+.preview/
