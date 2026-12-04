@@ -849,3 +849,33 @@ func TestAppsLiveTargetsUseWranglerCustomDomain(t *testing.T) {
 		t.Fatalf("unexpected Apps live targets: %+v", targets)
 	}
 }
+
+func TestManagedStorefrontWorkflowAllowed(t *testing.T) {
+	workflow := `name: Build storefront
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [storefront-build]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+      - uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'
+`
+	hub := &HubContext{
+		Policy: DefaultPolicy(),
+		Repos: []*RepoContext{{
+			Name:       "customer-managed-store",
+			IsCustomer: true,
+			Workflows:  []WorkflowFile{{RelPath: ".github/workflows/deploy.yml", Content: workflow}},
+		}},
+	}
+	for _, r := range ciRules() {
+		if r.ID == "ci/manual-only" || r.ID == "ci/pinned-actions" {
+			if findings := r.RunRepo(hub, hub.Repos[0]); len(findings) != 0 {
+				t.Fatalf("rule %s unexpectedly flagged managed workflow: %+v", r.ID, findings)
+			}
+		}
+	}
+}
