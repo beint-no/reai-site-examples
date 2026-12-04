@@ -43,7 +43,7 @@ func ciRules() []Rule {
 		{
 			ID:          "ci/manual-only",
 			Severity:    SeverityError,
-			Description: "Private customer-site GitHub Actions workflows must trigger only on workflow_dispatch (no push/pull_request/schedule)",
+			Description: "Private customer-site GitHub Actions workflows must trigger only on workflow_dispatch or repository_dispatch (no push/pull_request/schedule)",
 			RunRepo: func(hub *HubContext, repo *RepoContext) []Finding {
 				if !repo.IsCustomer || isPublicAutoActionsRepo(repo) {
 					return nil
@@ -52,14 +52,14 @@ func ciRules() []Rule {
 				for _, wf := range repo.Workflows {
 					triggers := parseWorkflowTriggers(wf.Content)
 					for _, t := range triggers {
-						if t != "workflow_dispatch" {
+						if t != "workflow_dispatch" && t != "repository_dispatch" {
 							out = append(out, Finding{
 								Rule:     "ci/manual-only",
 								Severity: SeverityError,
 								Repo:     repo.Name,
 								File:     wf.RelPath,
 								Message:  fmt.Sprintf("automatic trigger %q violates manual-only Actions policy", t),
-								Hint:     "change `on:` to `workflow_dispatch:` only; private customer repos deploy via local Wrangler commands or manual workflow dispatch",
+								Hint:     "change `on:` to `workflow_dispatch:` (or `repository_dispatch:` for ReAI-managed deploys); private customer repos must not trigger automatically on push, pull_request, or schedule",
 							})
 						}
 					}
@@ -75,7 +75,7 @@ func ciRules() []Rule {
 				var out []Finding
 				for _, wf := range repo.Workflows {
 					for _, m := range actionUsesRe.FindAllStringSubmatch(wf.Content, -1) {
-						ref := m[1]
+						ref := strings.Trim(m[1], "\"'")
 						if strings.HasPrefix(ref, "./") || strings.HasPrefix(ref, "docker://") {
 							continue
 						}
