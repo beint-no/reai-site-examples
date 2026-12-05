@@ -484,7 +484,7 @@ func TestStaleLicenseAndGHPagesRules(t *testing.T) {
 	write("LICENSE", "MIT License\n")
 	write("public/assets/font-LICENSE.txt", "SIL OFL\n")
 	write("public/.nojekyll", "")
-	write("package.json", `{"name":"demo","private":true,"license":"MIT","engines":{"node":">=26"},"devDependencies":{"wrangler":"4.169.1"}}`)
+	write("package.json", `{"name":"demo","private":true,"license":"MIT","engines":{"node":">=26"},"devDependencies":{"wrangler":"4.171.0"}}`)
 
 	hub, err := DiscoverSingleRepo(dir, DefaultPolicy())
 	if err != nil {
@@ -643,7 +643,7 @@ func TestFleetConventionLintRules(t *testing.T) {
 	}
 	write("AGENTS.md", "# Demo\n")
 	write(".gitignore", "node_modules\n")
-	write("package.json", `{"name":"demo","engines":{"node":">=26"},"scripts":{"check":"echo ok"},"devDependencies":{"wrangler":"4.169.1"}}`)
+	write("package.json", `{"name":"demo","engines":{"node":">=26"},"scripts":{"check":"echo ok"},"devDependencies":{"wrangler":"4.171.0"}}`)
 	write("public/a.avif", "identical-image-payload-bytes")
 	write("public/b.avif", "identical-image-payload-bytes")
 
