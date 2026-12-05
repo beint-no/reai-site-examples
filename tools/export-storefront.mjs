@@ -82,7 +82,7 @@ export async function exportStorefront(name, destination) {
           allowScripts: {
             "esbuild@0.28.2": true,
             "fsevents@2.3.3": true,
-            "workerd@1.20261127.1": true,
+            "workerd@1.20261201.1": true,
           },
           scripts: {
             lint: "node tools/lint.mjs",
@@ -96,7 +96,7 @@ export async function exportStorefront(name, destination) {
             "preview:remove": "node tools/worker.mjs remove",
             "sync:sdk": "node tools/sync-sdk.mjs",
           },
-          devDependencies: { wrangler: "4.169.1" },
+          devDependencies: { wrangler: "4.171.0" },
           overrides: { sharp: "0.35.6" },
         },
         null,
