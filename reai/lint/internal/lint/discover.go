@@ -253,6 +253,11 @@ func (repo *RepoContext) AddRenderedHTML(dir string) error {
 		if err != nil {
 			return err
 		}
+		slashRel := filepath.ToSlash(rel)
+		if repo.PublicFiles[root] == nil {
+			repo.PublicFiles[root] = map[string]bool{}
+		}
+		repo.PublicFiles[root]["/"+slashRel] = true
 		repo.FrontendHTML = append(repo.FrontendHTML, SourceFile{
 			RelPath: filepath.ToSlash(filepath.Join(root, rel)),
 			Content: string(data),
