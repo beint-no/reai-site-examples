@@ -36,6 +36,9 @@ import {
   mount,
   rawHtml,
   resolveReaiApiBaseUrl,
+  searchCatalog,
+  searchItems,
+  tokenizeSearchQuery,
   verifyTurnstileToken,
   verifyWebhookHmac,
   withAssetHeaders,
@@ -648,4 +651,61 @@ test("browser-dom el(), mount(), and clear() build safe DOM trees without innerH
   } finally {
     /** @type {any} */ (globalThis).document = prevDoc;
   }
+});
+
+test("searchItems and searchCatalog support exact SKU, Nordic folding, compound words, and typo tolerance", () => {
+  assert.deepEqual(tokenizeSearchQuery("  Blå   termokopp!!  blå "), ["blå", "termokopp"]);
+
+  const products = [
+    {
+      id: "p1",
+      title: "Nord Tur Termokopp",
+      handle: "nord-tur",
+      brand: "Nord",
+      description: "Lekkasjesikker 500 ml flaske for tur.",
+      variants: [
+        { sku: "NORD-02", options: [{ name: "Farge", value: "Blå" }] },
+        { sku: "NORD-03", options: [{ name: "Farge", value: "Grønn" }] },
+      ],
+    },
+    {
+      id: "p2",
+      title: "Sørland Ølglass",
+      handle: "sorland-olglass",
+      brand: "Kyst",
+      description: "Klassisk glass til drikke.",
+      variants: [{ sku: "KYST-01", options: [{ name: "Størrelse", value: "400 ml" }] }],
+    },
+  ];
+  const collections = [{ title: "Friluftsliv", handle: "friluft", products: [{ id: "p1" }] }];
+
+  // Exact SKU ranks first
+  const skuHit = searchCatalog(products, "NORD-02", { collections });
+  assert.equal(skuHit.total, 1);
+  assert.equal(skuHit.items[0]?.id, "p1");
+
+  // Nordic ASCII folding ("bla" -> "blå", "olglass" -> "ølglass", "sorland" -> "sørland")
+  assert.equal(searchCatalog(products, "bla nord", { collections }).items[0]?.id, "p1");
+  assert.equal(searchCatalog(products, "sorland olglass", { collections }).items[0]?.id, "p2");
+
+  // Compound word & collection matching
+  assert.equal(searchCatalog(products, "termo kopp friluft", { collections }).items[0]?.id, "p1");
+
+  // Single-edit typo tolerance (transposition / missing middle letter)
+  assert.equal(searchCatalog(products, "temrokopp", { collections }).items[0]?.id, "p1");
+  assert.equal(searchCatalog(products, "temrokopp", { collections, typoTolerance: false }).total, 0);
+
+  // Generic searchItems for non-commerce pages/libraries (prefix + 1-edit typo)
+  const docs = [
+    { name: "Vev", text: "Compile-time SQL generator for PostgreSQL 19" },
+    { name: "Thim", text: "Static HTML template compiler for Kotlin" },
+  ];
+  const docHit = searchItems(docs, "postgreql", {
+    fields: (d) => [
+      { text: d.name, weight: 8 },
+      { text: d.text, weight: 2 },
+    ],
+  });
+  assert.equal(docHit.total, 1);
+  assert.equal(docHit.items[0]?.name, "Vev");
 });
