@@ -22,6 +22,7 @@ func main() {
 		repoFlag    = flag.String("repo", "", "Filter to a single repository name (e.g. budmates)")
 		ruleFlag    = flag.String("rule", "", "Filter to rules matching prefix (e.g. ci/ or worker/hsts)")
 		liveFlag    = flag.Bool("live", false, "Also run live HTTP checks against deployed domains and workers.dev URLs")
+		linksFlag   = flag.Bool("links", false, "Also check external https:// links in HTML for 404/410/NXDOMAIN (network)")
 		jsonFlag    = flag.Bool("json", false, "Emit findings as JSON")
 		listRules   = flag.Bool("list-rules", false, "List all registered lint rules and exit")
 		failOnWarn  = flag.Bool("fail-on-warn", false, "Exit non-zero on warnings as well as errors")
@@ -39,6 +40,8 @@ func main() {
 			mode := "static"
 			if r.LiveOnly {
 				mode = "live"
+			} else if r.LinksOnly {
+				mode = "links"
 			}
 			fmt.Printf("%-34s [%-5s %-6s] %s\n", r.ID, r.Severity, mode, r.Description)
 		}
@@ -84,6 +87,7 @@ func main() {
 		RepoFilter: *repoFlag,
 		RulePrefix: *ruleFlag,
 		Live:       *liveFlag,
+		CheckLinks: *linksFlag,
 	})
 
 	errCount := 0

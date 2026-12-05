@@ -309,6 +309,7 @@ type Rule struct {
 	Severity    Severity
 	Description string
 	LiveOnly    bool
+	LinksOnly   bool
 	RunHub      func(hub *HubContext) []Finding
 	RunRepo     func(hub *HubContext, repo *RepoContext) []Finding
 }

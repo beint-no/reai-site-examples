@@ -21,6 +21,7 @@ Key flags:
 - `-rendered-html <path>`: include offline Worker-rendered HTML snapshots with `-dir`
 - `-rule <prefix>`: filter by rule prefix (e.g. `html/`, `worker/`, `live/`)
 - `-live`: run live HTTP checks against deployed domains and `*.workers.dev`
+- `-links`: also check external `https://` links in HTML for 404/410/NXDOMAIN (network)
 - `-json`: emit machine-readable JSON findings
 - `-fail-on-warn`: exit non-zero on warnings as well as errors
 - `-list-rules` / `-version`: print registered rules or binary version

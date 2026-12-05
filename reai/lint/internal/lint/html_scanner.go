@@ -15,6 +15,11 @@ type labelForRef struct {
 	line int
 }
 
+type anchorRef struct {
+	id   string
+	line int
+}
+
 // runHTMLBatch evaluates all enabled html/* rules in a single zero-allocation byte-level pass
 // over each HTML file, skipping HTML comments and <script>/<style> rawtext bodies.
 func runHTMLBatch(repo *RepoContext, rulePrefix string) []Finding {
@@ -176,9 +181,13 @@ func scanHTMLFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Find
 	}
 
 	var (
-		seenMissing map[string]bool
-		seenIDs     map[string]bool
-		labelFors   []labelForRef
+		seenMissing      map[string]bool
+		seenMissingLinks map[string]bool
+		seenIDs          map[string]bool
+		labelFors        []labelForRef
+		anchorRefs       []anchorRef
+		redirects        []string
+		redirectsLoaded  bool
 
 		isFullDoc              bool
 		htmlTagLine            int
@@ -692,6 +701,41 @@ func scanHTMLFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Find
 						Message:  "contains anchor with empty or '#' href",
 						Hint:     "use <button type=\"button\"> for interactive actions, or provide a real destination URL/fragment",
 					})
+				} else if hasHref {
+					trimmedHref := trimSpaceASCII(hrefVal)
+					if len(trimmedHref) > 1 && trimmedHref[0] == '#' {
+						frag := trimmedHref[1:]
+						if !equalFoldASCII(frag, "top") && !strings.ContainsAny(frag, "{}$") {
+							anchorRefs = append(anchorRefs, anchorRef{id: frag, line: lineAt(lt)})
+						}
+					} else if len(trimmedHref) > 0 && len(pubFiles) > 0 && ruleEnabled("html/internal-link-exists", rulePrefix) {
+						if target, isExplicitHTML, ok := resolveInternalPageLink(f.RelPath, pubRoot, trimmedHref); ok {
+							checkClean := !repo.HasSiteAPI() && pubFiles["/index.html"] && !hasPrefixFoldASCII(target, "/api/") && !hasPrefixFoldASCII(target, "/auth/")
+							if isExplicitHTML || checkClean {
+								if !redirectsLoaded {
+									redirectsLoaded = true
+									redirects = loadPublicRedirects(repo, pubRoot)
+								}
+								if !staticInternalTargetExists(target, pubFiles, redirects) {
+									if seenMissingLinks == nil {
+										seenMissingLinks = map[string]bool{}
+									}
+									if !seenMissingLinks[target] {
+										seenMissingLinks[target] = true
+										out = append(out, Finding{
+											Rule:     "html/internal-link-exists",
+											Severity: SeverityError,
+											Repo:     repo.Name,
+											File:     f.RelPath,
+											Line:     lineAt(lt),
+											Message:  fmt.Sprintf("broken internal link %q (no matching page under %s/)", trimmedHref, pubRoot),
+											Hint:     fmt.Sprintf("create the target page under %s/ or fix the href", pubRoot),
+										})
+									}
+								}
+							}
+						}
+					}
 				}
 			}
 		case 2:
@@ -983,6 +1027,31 @@ func scanHTMLFile(repo *RepoContext, f SourceFile, rulePrefix string, out []Find
 					Hint:     fmt.Sprintf("ensure an element with id=%q exists or wrap the input inside <label>", lf.id),
 				})
 				break
+			}
+		}
+	}
+
+	// Cross-check same-page <a href="#x"> links against IDs collected in this document.
+	// Only enforce on full HTML documents; header/nav fragments reference IDs defined in the parent layout.
+	if isFullDoc && len(anchorRefs) > 0 && ruleEnabled("html/anchor-target-exists", rulePrefix) {
+		var seenBrokenAnchor map[string]bool
+		for _, ar := range anchorRefs {
+			if !seenIDs[ar.id] {
+				if seenBrokenAnchor == nil {
+					seenBrokenAnchor = map[string]bool{}
+				}
+				if !seenBrokenAnchor[ar.id] {
+					seenBrokenAnchor[ar.id] = true
+					out = append(out, Finding{
+						Rule:     "html/anchor-target-exists",
+						Severity: SeverityError,
+						Repo:     repo.Name,
+						File:     f.RelPath,
+						Line:     ar.line,
+						Message:  fmt.Sprintf("<a href=\"#%s\"> targets an id that does not exist in this document", ar.id),
+						Hint:     fmt.Sprintf("add id=%q to the destination element or fix the anchor link", ar.id),
+					})
+				}
 			}
 		}
 	}
