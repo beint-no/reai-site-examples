@@ -12,6 +12,7 @@ type Options struct {
 	RepoFilter string
 	RulePrefix string
 	Live       bool
+	CheckLinks bool
 }
 
 // AllRules returns every registered lint rule in deterministic order.
@@ -26,6 +27,7 @@ func AllRules() []Rule {
 	all = append(all, workerRules()...)
 	all = append(all, frontendRules()...)
 	all = append(all, assetRules()...)
+	all = append(all, linkRules()...)
 	all = append(all, liveRules()...)
 	return all
 }
@@ -45,6 +47,9 @@ func Run(hub *HubContext, opts Options) []Finding {
 
 	for _, rule := range all {
 		if rule.LiveOnly && !opts.Live {
+			continue
+		}
+		if rule.LinksOnly && !opts.CheckLinks {
 			continue
 		}
 		if opts.RulePrefix != "" && !strings.HasPrefix(rule.ID, opts.RulePrefix) {

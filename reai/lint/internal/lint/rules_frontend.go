@@ -197,6 +197,16 @@ func frontendRules() []Rule {
 			Description: "Prohibit dead <a href=\"#\"> or <a href=\"\"> links; use <button type=\"button\"> for actions",
 		},
 		{
+			ID:          "html/anchor-target-exists",
+			Severity:    SeverityError,
+			Description: "Every same-page <a href=\"#id\"> anchor link must reference an id that exists in the same HTML document",
+		},
+		{
+			ID:          "html/internal-link-exists",
+			Severity:    SeverityError,
+			Description: "Internal <a href> links in static HTML sites (and explicit .html links) must resolve to an existing page or redirect on disk",
+		},
+		{
 			ID:          "html/no-autoplay-unmuted-video",
 			Severity:    SeverityError,
 			Description: "Every <video autoplay> element must also include the muted attribute",
