@@ -242,14 +242,10 @@ func (repo *RepoContext) AddRenderedHTML(dir string) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || filepath.Ext(file) != ".html" {
+		if d.IsDir() {
 			return nil
 		}
 		rel, err := filepath.Rel(dir, file)
-		if err != nil {
-			return err
-		}
-		data, err := os.ReadFile(file)
 		if err != nil {
 			return err
 		}
@@ -258,6 +254,13 @@ func (repo *RepoContext) AddRenderedHTML(dir string) error {
 			repo.PublicFiles[root] = map[string]bool{}
 		}
 		repo.PublicFiles[root]["/"+slashRel] = true
+		if filepath.Ext(file) != ".html" {
+			return nil
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
 		repo.FrontendHTML = append(repo.FrontendHTML, SourceFile{
 			RelPath: filepath.ToSlash(filepath.Join(root, rel)),
 			Content: string(data),
