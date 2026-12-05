@@ -796,7 +796,8 @@ func TestAppsDiscoveryLintsRenderedHTMLAndWorkerModules(t *testing.T) {
 	write(dir, "web/public/style.css", `body { transition: all 1s }`)
 	write(dir, "LICENSE", "MIT")
 	write(dir, ".github/workflows/web.yml", "on: pull_request\n")
-	write(rendered, "app/example/index.html", `<img src="/missing.svg" alt="" width="10" height="10">`)
+	write(dir, "web/public/index.html", `<!doctype html><html lang="nb"><head><meta charset="utf-8"><title>Apps</title></head><body><a href="/app/example/">Example</a></body></html>`)
+	write(rendered, "app/example/index.html", `<img src="/missing.svg" alt="" width="10" height="10"><a href="/app/example/">Self</a>`)
 
 	hub, err := DiscoverSingleRepo(dir, DefaultPolicy())
 	if err != nil {
@@ -813,7 +814,7 @@ func TestAppsDiscoveryLintsRenderedHTMLAndWorkerModules(t *testing.T) {
 	var seen = map[string]string{}
 	for _, finding := range findings {
 		switch finding.Rule {
-		case "html/canonical-https", "structure/no-license-file", "ci/manual-only", "structure/site-client-path":
+		case "html/canonical-https", "html/internal-link-exists", "structure/no-license-file", "ci/manual-only", "structure/site-client-path":
 			t.Errorf("incorrect storefront check applied: %+v", finding)
 		case "worker/public-api-client-boundary", "html/local-asset-exists", "js/no-innerhtml", "css/no-transition-all":
 			if seen[finding.Rule] != "" {
